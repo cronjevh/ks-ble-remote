@@ -1,0 +1,335 @@
+{
+  "schemaVersion": 1,
+  "id": "ble-tv-remote",
+  "name": "BLE TV Remote",
+  "version": "0.3.1",
+  "apiVersion": 1,
+  "minAndroidSdk": 24,
+  "minAppVersion": "2026.12.3",
+  "entryClass": "me.jxl.kiosk.plugins.bleremote.BleTvRemotePlugin",
+  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice; TV-on volume/key webhooks (dpad/OK/back/channel/mute/power); TV-off Compass absolute jumps. No APK fork.",
+  "author": "cronjevh",
+  "license": "Apache-2.0",
+  "capabilities": [
+    "host.read",
+    "host.control",
+    "entities",
+    "ha"
+  ],
+  "icon": "icon.png",
+  "commands": [
+    {
+      "id": "rediscoverWebhooks",
+      "title": "Rediscover webhook IDs"
+    }
+  ],
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "boolean",
+      "title": "Handle remote keys",
+      "default": true,
+      "group": "Remote",
+      "description": "Subscribe to hardware keys. Keys are observational \u2014 enable Kiosk Mode \u2192 Disable volume buttons so Echo volume does not move while the TV is on."
+    },
+    {
+      "key": "voiceKeys",
+      "type": "string",
+      "title": "Voice keys",
+      "default": "SEARCH,VOICE_ASSIST,ASSIST",
+      "group": "Remote",
+      "description": "Comma-separated Android key names that start a voice turn."
+    },
+    {
+      "key": "startVoiceDirectly",
+      "type": "boolean",
+      "title": "Start voice with ks://voice",
+      "default": true,
+      "group": "Remote"
+    },
+    {
+      "key": "voiceAction",
+      "type": "action",
+      "title": "Extra voice action",
+      "default": {},
+      "group": "Remote"
+    },
+    {
+      "key": "fireTriggers",
+      "type": "boolean",
+      "title": "Fire gesture triggers",
+      "default": true,
+      "group": "Remote"
+    },
+    {
+      "key": "tvPowerEntity",
+      "type": "entity",
+      "title": "TV power entity",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "Binary sensor that is on while the TV is on (example: binary_sensor.tv_power)."
+    },
+    {
+      "key": "tvOnRouting",
+      "type": "boolean",
+      "title": "Route keys to TV webhooks while TV on",
+      "default": true,
+      "group": "TV on (webhooks)",
+      "description": "Volume/mute/channel/dpad/OK/back/power/bookmark to HA webhooks + vaca_tv_remote events (VACA TvVolumeRouter)."
+    },
+    {
+      "key": "volumeWebhookId",
+      "type": "secret",
+      "title": "Volume webhook ID",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "HA webhook id for volume (JSON {direction: up|down}). Same as VACA TV_VOL_WEBHOOK_ID."
+    },
+    {
+      "key": "keyWebhookId",
+      "type": "secret",
+      "title": "Key webhook ID",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "HA webhook id for mute/dpad/ok/channel/power/bookmark/unknown (VACA TV_KEY_WEBHOOK_ID)."
+    },
+    {
+      "key": "turnWebhookId",
+      "type": "secret",
+      "title": "Turn-silence webhook ID",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "Optional. Mute/unmute around voice when the silence switch is on (VACA TV_TURN_WEBHOOK_ID)."
+    },
+    {
+      "key": "audioWebhookId",
+      "type": "secret",
+      "title": "Audio report webhook ID",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "Optional acoustic report webhook (VACA TV_AUDIO_WEBHOOK_ID). Reserved."
+    },
+    {
+      "key": "silenceEntity",
+      "type": "entity",
+      "title": "Turn silence switch",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "Optional switch that enables turn mute/unmute around voice."
+    },
+    {
+      "key": "postHaEvent",
+      "type": "boolean",
+      "title": "Also fire HA event vaca_tv_remote",
+      "default": true,
+      "group": "TV on (webhooks)",
+      "description": "Fires a Home Assistant event with the same payloads so automations can listen without webhooks."
+    },
+    {
+      "key": "discoverWebhooks",
+      "type": "boolean",
+      "title": "Auto-discover webhook IDs",
+      "default": true,
+      "group": "TV on (webhooks)",
+      "description": "On start, scan HA automations for webhook triggers and fill empty IDs."
+    },
+    {
+      "key": "tvVolumeUpAction",
+      "type": "action",
+      "title": "TV volume up (extra)",
+      "default": {},
+      "group": "TV on (webhooks)"
+    },
+    {
+      "key": "tvVolumeDownAction",
+      "type": "action",
+      "title": "TV volume down (extra)",
+      "default": {},
+      "group": "TV on (webhooks)"
+    },
+    {
+      "key": "tvMuteAction",
+      "type": "action",
+      "title": "TV mute (extra)",
+      "default": {},
+      "group": "TV on (webhooks)"
+    },
+    {
+      "key": "tvOkAction",
+      "type": "action",
+      "title": "TV OK (extra)",
+      "default": {},
+      "group": "TV on (webhooks)"
+    },
+    {
+      "key": "tvPrevChannelAction",
+      "type": "action",
+      "title": "TV prev channel / Back (extra)",
+      "default": {},
+      "group": "TV on (webhooks)"
+    },
+    {
+      "key": "compassWhenTvOff",
+      "type": "boolean",
+      "title": "D-pad \u2192 Compass while TV off",
+      "default": true,
+      "group": "Compass (TV off)"
+    },
+    {
+      "key": "dpadUpAction",
+      "type": "action",
+      "title": "D-pad up (TV off)",
+      "default": {},
+      "group": "Compass (TV off)"
+    },
+    {
+      "key": "dpadDownAction",
+      "type": "action",
+      "title": "D-pad down (TV off)",
+      "default": {},
+      "group": "Compass (TV off)"
+    },
+    {
+      "key": "dpadLeftAction",
+      "type": "action",
+      "title": "D-pad left (TV off)",
+      "default": {},
+      "group": "Compass (TV off)"
+    },
+    {
+      "key": "dpadRightAction",
+      "type": "action",
+      "title": "D-pad right (TV off)",
+      "default": {},
+      "group": "Compass (TV off)"
+    },
+    {
+      "key": "dpadCenterAction",
+      "type": "action",
+      "title": "D-pad center (TV off)",
+      "default": {},
+      "group": "Compass (TV off)"
+    },
+    {
+      "key": "showLastKey",
+      "type": "boolean",
+      "title": "Show readings",
+      "default": true,
+      "group": "Diagnostics"
+    },
+    {
+      "key": "statusTile",
+      "type": "boolean",
+      "title": "Status tile",
+      "default": false,
+      "group": "Diagnostics"
+    }
+  ],
+  "triggers": [
+    {
+      "id": "voice",
+      "title": "Voice / search key"
+    },
+    {
+      "id": "mute",
+      "title": "Mute key"
+    },
+    {
+      "id": "home",
+      "title": "Home key"
+    },
+    {
+      "id": "back",
+      "title": "Back key"
+    },
+    {
+      "id": "anyKey",
+      "title": "Any hardware key"
+    },
+    {
+      "id": "dpadUp",
+      "title": "D-pad up (TV off Compass)"
+    },
+    {
+      "id": "dpadDown",
+      "title": "D-pad down (TV off Compass)"
+    },
+    {
+      "id": "dpadLeft",
+      "title": "D-pad left (TV off Compass)"
+    },
+    {
+      "id": "dpadRight",
+      "title": "D-pad right (TV off Compass)"
+    },
+    {
+      "id": "dpadCenter",
+      "title": "D-pad center (TV off Compass)"
+    },
+    {
+      "id": "tvVolumeUp",
+      "title": "TV volume up"
+    },
+    {
+      "id": "tvVolumeDown",
+      "title": "TV volume down"
+    },
+    {
+      "id": "tvMute",
+      "title": "TV mute"
+    },
+    {
+      "id": "tvDpadUp",
+      "title": "TV d-pad up"
+    },
+    {
+      "id": "tvDpadDown",
+      "title": "TV d-pad down"
+    },
+    {
+      "id": "tvDpadLeft",
+      "title": "TV d-pad left"
+    },
+    {
+      "id": "tvDpadRight",
+      "title": "TV d-pad right"
+    },
+    {
+      "id": "tvOk",
+      "title": "TV OK / select"
+    },
+    {
+      "id": "tvPrevChannel",
+      "title": "TV prev channel (Back while on)"
+    },
+    {
+      "id": "tvMode",
+      "title": "TV power / mode"
+    }
+  ],
+  "groups": [
+    {
+      "title": "Remote"
+    },
+    {
+      "title": "TV on (webhooks)"
+    },
+    {
+      "title": "Compass (TV off)"
+    },
+    {
+      "title": "Diagnostics",
+      "readingsTitle": "Remote readings",
+      "readings": [
+        "text_sensor.last_key",
+        "text_sensor.last_action",
+        "text_sensor.tv_power",
+        "text_sensor.tv_route",
+        "text_sensor.compass_gate",
+        "text_sensor.webhooks",
+        "text_sensor.silence",
+        "text_sensor.last_voice"
+      ]
+    }
+  ]
+}

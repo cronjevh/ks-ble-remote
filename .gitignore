@@ -1,0 +1,12 @@
+dist/
+*.class
+*.jar
+!sdk/**
+.idea/
+*.iml
+.DS_Store
+local.properties
+*.log
+*.zip
+__pycache__/
+*.pyc
