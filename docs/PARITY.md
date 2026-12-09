@@ -41,7 +41,7 @@ HA event `vaca_tv_remote`.
 
 | VACA / house behaviour | Why not in plugin | Closest substitute |
 | --- | --- | --- |
-| Swallow / claim keys | `device.key` is passive | Pair **Disable volume buttons** |
+| Swallow / claim keys | `device.key` is passive | Enable **Kiosk Mode** + **Disable volume buttons** (`kiosk.enabled` and `kiosk.disable_volume`) |
 | Bake webhook IDs | Secrets must not ship | Secret settings + auto-discover + `vaca_tv_remote` |
 | Assume-on window / stop music | Needs local media control | HA automation on power / event |
 | True silence DSP | No PCM in SDK | Optional turn webhook mute |

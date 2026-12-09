@@ -27,8 +27,7 @@ volume/mute fall through to the Echo.
 | Bookmark | `{type:bookmark}` | same |
 | Other keys | `{type:unknown_key,code}` | pass |
 
-The plugin API is **passive** (cannot swallow keys). Enable **Kiosk Mode → Disable volume buttons**
-so volume does not also change the Echo while the TV is on.
+The plugin API is **passive** (cannot swallow keys). Enable **both** **Kiosk Mode** (`kiosk.enabled`) **and** **Disable volume buttons** (`kiosk.disable_volume`). The disable-volume flag alone does nothing while kiosk mode is off.
 
 Webhook IDs are secret settings (empty by default). If empty, the plugin still fires HA event
 **`vaca_tv_remote`** with the same payloads (plus `tv_power`).

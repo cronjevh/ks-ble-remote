@@ -30,7 +30,7 @@
       "title": "Handle remote keys",
       "default": true,
       "group": "Remote",
-      "description": "Subscribe to hardware keys. Keys are observational \u2014 enable Kiosk Mode \u2192 Disable volume buttons so Echo volume does not move while the TV is on."
+      "description": "Subscribe to hardware keys. Keys are observational \u2014 enable Kiosk Mode (kiosk.enabled) AND Disable volume buttons (kiosk.disable_volume); disable_volume alone does nothing while kiosk mode is off."
     },
     {
       "key": "voiceKeys",
