@@ -1,4 +1,4 @@
-# VACA parity (plugin 0.3.1)
+# VACA parity (plugin 0.3.2)
 
 Generic key-routing table for `ble-tv-remote` on stock Kiosk Satellite. No APK change.
 Webhook IDs are **never** shipped in source or ZIP — configure as plugin secrets or automate on
@@ -21,11 +21,11 @@ HA event `vaca_tv_remote`.
 | Voice turn + silence switch on | Mute via turn webhook then unmute | — | `POST /api/webhook/{TV_TURN}` |
 | TV-off d-pad | — | View Assist `history.pushState` ring (house APK) | WebView JS (not in plugin SDK) |
 
-## Plugin implementation (0.3.1)
+## Plugin implementation (0.3.2)
 
 | Key | TV on (plugin) | TV off (plugin) | Exact call | Gating |
 | --- | --- | --- | --- | --- |
-| Volume ± | `tv-volume-up/down` | `echo-volume` | Volume webhook `{direction}` **or** event `vaca_tv_remote` | TV on + `tvOnRouting`; 250 ms |
+| Volume ± | `tv-volume-up/down` | `echo-volume` | Volume webhook `{direction}` **or** event `vaca_tv_remote` | TV on + `tvOnRouting`; **200 ms** hold |
 | Mute | `tv-mute` | `echo-mute` | Key webhook `{type:mute}` **or** event; 3 s guard | TV on |
 | Channel ± | `tv-channel-*` | `pass-channel` | `{type:channel,direction}` **or** event | TV on |
 | D-pad | `tv-dpad-*` | Compass `fireTrigger` / `runAction` | `{type:dpad,direction}` **or** event | TV on vs off + `compassWhenTvOff` |

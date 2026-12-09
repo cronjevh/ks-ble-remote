@@ -31,6 +31,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private static final String DEFAULT_TV_POWER = "";
     private static final String DEFAULT_SILENCE = "";
     private static final String HA_EVENT = "vaca_tv_remote";
+    /** Hold-to-ramp for volume (±); channel/dpad keep {@link #REPEAT_GAP_MS}. */
+    private static final long VOLUME_REPEAT_GAP_MS = 200L;
     private static final long REPEAT_GAP_MS = 250L;
     private static final long MUTE_GUARD_MS = 3000L;
     private static final long TV_MODE_GUARD_MS = 12000L;
@@ -226,7 +228,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
         if ("VOLUME_UP".equals(k) || "VOLUME_DOWN".equals(k)) {
             if (!tvOn || !tvOnRouting) return "echo-volume";
-            if (repeat && now() - lastVolumeAt < REPEAT_GAP_MS) return "tv-volume-throttle";
+            if (repeat && now() - lastVolumeAt < VOLUME_REPEAT_GAP_MS) return "tv-volume-throttle";
             lastVolumeAt = now();
             String dir = "VOLUME_UP".equals(k) ? "up" : "down";
             postVolume(dir);
