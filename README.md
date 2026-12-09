@@ -3,9 +3,14 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.4 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.5 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
+
+
+## 0.3.5
+
+Fix: stop firing undeclared `anyKey`/`home` triggers after they were removed from the manifest in 0.3.4. That mismatch made KS fail the plugin with `Unknown plugin trigger` on the first key, so SEARCH never reached `ks://voice`. `fireSafe` now also ignores `IllegalArgumentException`.
 
 ## Behaviour
 

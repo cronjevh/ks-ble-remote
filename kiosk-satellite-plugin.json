@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ble-tv-remote",
   "name": "BLE TV Remote",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.3",

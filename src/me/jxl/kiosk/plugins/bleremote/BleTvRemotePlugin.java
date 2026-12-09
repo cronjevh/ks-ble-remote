@@ -210,8 +210,10 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             catch (RuntimeException ignored) {}
         }
 
+        // Only fire triggers declared in the manifest. 0.3.4 dropped anyKey/home
+        // for the 20-trigger cap but still called them here; KS then failed the
+        // session with "Unknown plugin trigger" before SEARCH could start voice.
         if (fireTriggers && !repeat) {
-            fireSafe("anyKey");
             String named = namedTrigger(key);
             if (named != null) fireSafe(named);
         }
@@ -919,7 +921,13 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     // ---- helpers ----------------------------------------------------------
 
     private void fireSafe(String id) {
-        try { host.fireTrigger(id); } catch (UnsupportedOperationException ignored) {}
+        try {
+            host.fireTrigger(id);
+        } catch (UnsupportedOperationException ignored) {
+        } catch (IllegalArgumentException e) {
+            // Undeclared trigger id — log and continue; never kill the session.
+            if (host != null) host.log("trigger " + id + " skipped: " + e.getMessage());
+        }
     }
 
     private void runActionSafe(String setting) {
@@ -943,7 +951,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         String k = norm(key);
         if ("SEARCH".equals(k) || "VOICE_ASSIST".equals(k) || "ASSIST".equals(k)) return "voice";
         if ("VOLUME_MUTE".equals(k) || "MUTE".equals(k)) return "mute";
-        if ("HOME".equals(k) || "MOVE_HOME".equals(k)) return "home";
+        // home trigger removed in 0.3.4 (20-cap); do not fire an undeclared id.
         if ("BACK".equals(k) || "ESCAPE".equals(k)) return "back";
         return null;
     }
