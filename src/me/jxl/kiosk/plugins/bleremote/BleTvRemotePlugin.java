@@ -37,6 +37,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private static final long MUTE_GUARD_MS = 3000L;
     private static final long TV_MODE_GUARD_MS = 12000L;
     private static final long UNKNOWN_GAP_MS = 400L;
+    /** KS allows ≤64 entity publishes/sec; HID hold repeats can be far faster. */
+    private static final long PUBLISH_GAP_MS = 200L;
 
     private PluginHost host;
     private boolean enabled;
@@ -68,6 +70,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private long lastChannelAt;
     private long lastDpadAt;
     private long lastTvModeAt;
+    private long lastPublishAt;
+    private final Map<String, String> lastPublished = new HashMap<String, String>();
     private final Map<String, Long> lastUnknownAt = new HashMap<String, Long>();
     private boolean discovering;
 
@@ -122,7 +126,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 subscribedSilence = "";
                 silenceState = "unset";
             }
-            publishReadings();
+            publishReadings(true);
             if (statusTile) host.publishStatusTile("remote", "BLE remote", "on", statusLine());
             else host.removeStatusTile("remote");
         } else {
@@ -148,12 +152,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
         if (subscribedPower.length() > 0 && event.equals("ks.ha.entity." + subscribedPower)) {
             tvPowerState = stateOf(payload);
-            publishReadings();
+            publishReadings(false);
             return;
         }
         if (subscribedSilence.length() > 0 && event.equals("ks.ha.entity." + subscribedSilence)) {
             silenceState = stateOf(payload);
-            publishReadings();
+            publishReadings(false);
             return;
         }
         if ("ks.voice.state".equals(event)) {
@@ -177,15 +181,17 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         int scan = asInt(scanObj, -1);
         int code = asInt(codeObj, -1);
         presses++;
-        lastKeyLabel = key + " code=" + code + " scan=" + scan;
+        lastKeyLabel = key + " code=" + code + " scan=" + scan
+            + " (" + presses + (presses == 1 ? " press)" : " presses)");
 
-        if (showLastKey) {
-            host.publishTextSensor("last_key", "Last hardware key",
-                lastKeyLabel + " (" + presses + (presses == 1 ? " press)" : " presses)"));
+        // Do not publish sensors on every HID repeat — KS caps entity updates at
+        // 64/s and a held volume key used to blow that and stop the plugin.
+        if (statusTile && !repeat) {
+            try { host.publishStatusTile("remote", "BLE remote", "on", lastKeyLabel); }
+            catch (RuntimeException ignored) {}
         }
-        if (statusTile) host.publishStatusTile("remote", "BLE remote", "on", lastKeyLabel);
 
-        if (fireTriggers) {
+        if (fireTriggers && !repeat) {
             fireSafe("anyKey");
             String named = namedTrigger(key);
             if (named != null) fireSafe(named);
@@ -193,10 +199,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
         // Voice key — always, like VACA SEARCH path
         if (voiceKeys.contains(norm(key))) {
-            host.publishTextSensor("last_voice", "Last voice key", lastKeyLabel);
             handleVoiceKey();
             lastAction = lastAction != null && lastAction.startsWith("voice") ? lastAction : "voice";
-            publishReadings();
+            publishReadings(true);
             host.log("key " + lastKeyLabel + " → " + lastAction);
             return;
         }
@@ -204,8 +209,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         boolean tvOn = tvIsOn();
         String action = routeKey(key, scan, code, repeat, tvOn);
         lastAction = action == null ? "pass" : action;
-        publishReadings();
-        host.log("key " + lastKeyLabel + " tv=" + tvPowerState + " → " + lastAction);
+        // Throttled/guarded repeats: skip or coalesce publishes so hold-to-ramp
+        // cannot trip PluginEntities' 64/s budget and kill the plugin.
+        boolean quiet = action != null && (action.contains("throttle")
+            || action.contains("guard") || action.endsWith("-repeat"));
+        publishReadings(!quiet && !repeat);
+        if (!quiet) host.log("key " + lastKeyLabel + " tv=" + tvPowerState + " → " + lastAction);
     }
 
     @Override
@@ -677,21 +686,43 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     }
 
     private void publishReadings() {
+        publishReadings(false);
+    }
+
+    private void publishReadings(boolean force) {
         if (host == null || !showLastKey) return;
-        host.publishTextSensor("last_key", "Last hardware key", lastKeyLabel);
-        host.publishTextSensor("last_voice", "Last voice key",
-            lastKeyLabel.toUpperCase(Locale.US).contains("SEARCH") ? lastKeyLabel : "none");
-        host.publishTextSensor("tv_power", "TV power (cached)", tvPowerEntity + " = " + tvPowerState);
-        host.publishTextSensor("compass_gate", "Compass d-pad gate",
+        long t = now();
+        if (!force && t - lastPublishAt < PUBLISH_GAP_MS) return;
+        lastPublishAt = t;
+        String voiceState = lastKeyLabel.toUpperCase(Locale.US).contains("SEARCH")
+            ? lastKeyLabel : "none";
+        publishText("last_key", "Last hardware key", lastKeyLabel);
+        publishText("last_voice", "Last voice key", voiceState);
+        publishText("tv_power", "TV power (cached)", tvPowerEntity + " = " + tvPowerState);
+        publishText("compass_gate", "Compass d-pad gate",
             !compassWhenTvOff ? "disabled" : (tvIsOn() ? "closed (TV on)" : "open (TV off)"));
-        host.publishTextSensor("tv_route", "TV key route",
+        publishText("tv_route", "TV key route",
             !tvOnRouting ? "disabled" : (tvIsOn() ? "webhooks (TV on)" : "echo/compass (TV off)"));
-        host.publishTextSensor("last_action", "Last key action", lastAction);
-        host.publishTextSensor("webhooks", "Webhook ids",
+        publishText("last_action", "Last key action", lastAction);
+        publishText("webhooks", "Webhook ids",
             "vol=" + (volumeWebhookId.length() > 0 ? "set" : "missing")
                 + " key=" + (keyWebhookId.length() > 0 ? "set" : "missing")
                 + " turn=" + (turnWebhookId.length() > 0 ? "set" : "missing"));
-        host.publishTextSensor("silence", "Turn silence switch", silenceEntity + " = " + silenceState);
+        publishText("silence", "Turn silence switch", silenceEntity + " = " + silenceState);
+    }
+
+    /** Skip unchanged; never let a publish budget error stop the plugin. */
+    private void publishText(String key, String name, String state) {
+        if (host == null) return;
+        String prev = lastPublished.get(key);
+        if (state != null && state.equals(prev)) return;
+        try {
+            host.publishTextSensor(key, name, state);
+            lastPublished.put(key, state);
+        } catch (RuntimeException e) {
+            try { host.log("publish " + key + " skipped: " + e.getMessage()); }
+            catch (RuntimeException ignored) {}
+        }
     }
 
     private void clearReadings() {

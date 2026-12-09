@@ -3,7 +3,7 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.2 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.3 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
 
