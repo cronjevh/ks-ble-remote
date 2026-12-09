@@ -74,6 +74,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private final Map<String, String> lastPublished = new HashMap<String, String>();
     private final Map<String, Long> lastUnknownAt = new HashMap<String, Long>();
     private boolean discovering;
+    private boolean intercomOkRemap = true;
+    private boolean intercomEsphome = true;
+    private String esphomeNode = "";
+    private String intercomState = "idle";
+    private String intercomKiosk = "";
+    private boolean intercomDnd;
 
     @Override
     public synchronized void start(PluginHost host, Map<String, Object> settings) {
@@ -81,7 +87,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         configure(settings);
         refreshHaBase();
         if (discoverWebhooks) maybeDiscoverWebhooks();
-        host.log("BLE TV Remote started (VACA-compatible routing)");
+        refreshIntercomState();
+        maybeDiscoverEsphomeNode();
+        host.log("BLE TV Remote started (VACA-compatible routing + intercom OK)");
         host.status(statusLine(), false);
     }
 
@@ -97,6 +105,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         tvOnRouting = !Boolean.FALSE.equals(settings.get("tvOnRouting"));
         postHaEvent = !Boolean.FALSE.equals(settings.get("postHaEvent"));
         discoverWebhooks = !Boolean.FALSE.equals(settings.get("discoverWebhooks"));
+        intercomOkRemap = !Boolean.FALSE.equals(settings.get("intercomOkRemap"));
+        intercomEsphome = !Boolean.FALSE.equals(settings.get("intercomEsphome"));
+        esphomeNode = str(settings.get("esphomeNode"), "").trim();
         voiceKeys = parseKeys(str(settings.get("voiceKeys"), DEFAULT_VOICE_KEYS));
         volumeWebhookId = secret(settings.get("volumeWebhookId"));
         keyWebhookId = secret(settings.get("keyWebhookId"));
@@ -108,6 +119,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (enabled) {
             host.subscribe("device.key");
             host.subscribe("voice.state");
+            try { host.subscribe("intercom.state"); } catch (RuntimeException e) {
+                host.log("intercom.state: " + e.getMessage());
+            }
             if (nextPower.length() > 0) subscribeEntity(nextPower, true);
             else {
                 if (subscribedPower.length() > 0) {
@@ -132,6 +146,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         } else {
             host.unsubscribe("device.key");
             host.unsubscribe("voice.state");
+            try { host.unsubscribe("intercom.state"); } catch (RuntimeException ignored) {}
             unsubscribeAllEntities();
             clearReadings();
             host.removeStatusTile("remote");
@@ -162,6 +177,10 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         }
         if ("ks.voice.state".equals(event)) {
             onVoiceState(String.valueOf(payload.get("state")));
+            return;
+        }
+        if ("ks.intercom.state".equals(event)) {
+            applyIntercomPayload(payload);
             return;
         }
         if ("ks.ha.subscription.automations".equals(event)) {
@@ -222,6 +241,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host != null) {
             try { host.unsubscribe("device.key"); } catch (RuntimeException ignored) {}
             try { host.unsubscribe("voice.state"); } catch (RuntimeException ignored) {}
+            try { host.unsubscribe("intercom.state"); } catch (RuntimeException ignored) {}
             unsubscribeAllEntities();
             clearReadings();
             try { host.removeStatusTile("remote"); } catch (RuntimeException ignored) {}
@@ -287,15 +307,16 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         }
 
         if ("DPAD_CENTER".equals(k) || "ENTER".equals(k) || "NUMPAD_ENTER".equals(k) || "BUTTON_SELECT".equals(k)) {
+            if (repeat) return "ok-repeat";
+            String intercomAct = routeIntercomOk();
+            if (intercomAct != null) return intercomAct;
             if (tvOn && tvOnRouting) {
-                if (repeat) return "tv-ok-repeat";
                 postKeyJson("{\"type\":\"ok\"}");
                 fireSafe("tvOk");
                 runActionSafe("tvOkAction");
                 return "tv-ok";
             }
             if (compassWhenTvOff && !tvOn) {
-                if (repeat) return "compass-center-repeat";
                 if (fireTriggers) fireSafe("dpadCenter");
                 runActionSafe("dpadCenterAction");
                 return "compass-center";
@@ -685,6 +706,150 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         subscribedSilence = "";
     }
 
+
+    // ---- intercom (OK = answer / hang up) ---------------------------------
+
+    private String routeIntercomOk() {
+        if (!intercomOkRemap) return null;
+        if ("ringing".equals(intercomState)) {
+            handleIntercomAnswer();
+            return "intercom-answer";
+        }
+        if ("calling".equals(intercomState)
+            || "in_call".equals(intercomState)
+            || "broadcasting".equals(intercomState)
+            || "listening".equals(intercomState)) {
+            handleIntercomHangup();
+            return "intercom-hangup";
+        }
+        return null;
+    }
+
+    private void handleIntercomAnswer() {
+        if (fireTriggers) fireSafe("intercomAnswer");
+        runActionSafe("intercomAnswerAction");
+        callEsphomeIntercom("intercom_answer");
+        host.log("OK → intercom answer (state=" + intercomState + ")");
+    }
+
+    private void handleIntercomHangup() {
+        if (fireTriggers) fireSafe("intercomHangup");
+        runActionSafe("intercomHangupAction");
+        callEsphomeIntercom("intercom_hangup");
+        host.log("OK → intercom hangup (state=" + intercomState + ")");
+    }
+
+    private void callEsphomeIntercom(String action) {
+        if (!intercomEsphome || host == null) return;
+        String node = esphomeNode.trim();
+        if (node.length() == 0) {
+            host.log("esphomeNode empty; set it or wait for discovery for " + action);
+            return;
+        }
+        // HA service: esphome.<node>_intercom_answer|hangup|decline
+        String service = sanitizeNode(node) + "_" + action;
+        Map<String, Object> msg = new HashMap<String, Object>();
+        msg.put("type", "call_service");
+        msg.put("domain", "esphome");
+        msg.put("service", service);
+        msg.put("service_data", new HashMap<String, Object>());
+        try {
+            host.haCall(msg, quietCallback("esphome." + service));
+        } catch (UnsupportedOperationException e) {
+            host.log("haCall unavailable for " + service);
+        } catch (RuntimeException e) {
+            host.log(service + ": " + e.getMessage());
+        }
+    }
+
+    private static String sanitizeNode(String node) {
+        // ESPHome HA services use the node name with non-alnum → underscore
+        StringBuilder sb = new StringBuilder();
+        String lower = node.toLowerCase(Locale.US);
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) sb.append(c);
+            else sb.append('_');
+        }
+        return sb.toString();
+    }
+
+    private void refreshIntercomState() {
+        if (host == null) return;
+        host.executeCommand("getIntercomState", new HashMap<String, Object>(), new PluginHost.CommandCallback() {
+            @Override
+            public void onResult(boolean ok, Object data, String error) {
+                synchronized (BleTvRemotePlugin.this) {
+                    if (!ok || !(data instanceof Map)) return;
+                    applyIntercomPayload((Map<?, ?>) data);
+                }
+            }
+        });
+    }
+
+    private void applyIntercomPayload(Map<?, ?> payload) {
+        if (payload == null) return;
+        Object st = payload.get("state");
+        if (st != null) intercomState = String.valueOf(st);
+        Object kiosk = payload.get("kiosk");
+        if (kiosk != null) intercomKiosk = String.valueOf(kiosk);
+        Object dnd = payload.get("dnd");
+        if (dnd instanceof Boolean) intercomDnd = (Boolean) dnd;
+        else if (dnd != null) intercomDnd = "true".equalsIgnoreCase(String.valueOf(dnd));
+        publishReadings(true);
+        try {
+            host.status(statusLine(), false);
+        } catch (RuntimeException ignored) {}
+    }
+
+    private boolean intercomActive() {
+        return "ringing".equals(intercomState)
+            || "calling".equals(intercomState)
+            || "in_call".equals(intercomState)
+            || "broadcasting".equals(intercomState)
+            || "listening".equals(intercomState);
+    }
+
+    private void maybeDiscoverEsphomeNode() {
+        if (host == null || esphomeNode.length() > 0 || !intercomEsphome) return;
+        Map<String, Object> msg = new HashMap<String, Object>();
+        msg.put("type", "get_services");
+        try {
+            host.haCall(msg, new PluginHost.CommandCallback() {
+                @Override
+                public void onResult(boolean ok, Object data, String error) {
+                    synchronized (BleTvRemotePlugin.this) {
+                        if (!ok || esphomeNode.length() > 0) return;
+                        String found = findIntercomNode(data);
+                        if (found != null && found.length() > 0) {
+                            esphomeNode = found;
+                            host.log("discovered esphomeNode=" + found);
+                            publishReadings(true);
+                        }
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            host.log("esphome discover: " + e.getMessage());
+        }
+    }
+
+    /** From get_services result, find esphome.<node>_intercom_answer → node. */
+    @SuppressWarnings("unchecked")
+    private static String findIntercomNode(Object data) {
+        if (!(data instanceof Map)) return null;
+        Object esphome = ((Map<?, ?>) data).get("esphome");
+        if (!(esphome instanceof Map)) return null;
+        for (Object keyObj : ((Map<?, ?>) esphome).keySet()) {
+            String key = String.valueOf(keyObj);
+            if (key.endsWith("_intercom_answer") && key.length() > "_intercom_answer".length()) {
+                return key.substring(0, key.length() - "_intercom_answer".length());
+            }
+        }
+        return null;
+    }
+
+
     private void publishReadings() {
         publishReadings(false);
     }
@@ -709,6 +874,11 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 + " key=" + (keyWebhookId.length() > 0 ? "set" : "missing")
                 + " turn=" + (turnWebhookId.length() > 0 ? "set" : "missing"));
         publishText("silence", "Turn silence switch", silenceEntity + " = " + silenceState);
+        publishText("intercom", "Intercom state",
+            intercomState
+                + (intercomKiosk.length() > 0 ? " (" + intercomKiosk + ")" : "")
+                + (intercomDnd ? " dnd" : "")
+                + (intercomOkRemap ? "" : " remap-off"));
     }
 
     /** Skip unchanged; never let a publish budget error stop the plugin. */
@@ -729,14 +899,16 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host == null) return;
         for (String id : new String[] {
             "last_key", "last_voice", "tv_power", "compass_gate", "tv_route",
-            "last_action", "webhooks", "silence"
+            "last_action", "webhooks", "silence", "intercom"
         }) {
             try { host.removeTextSensor(id); } catch (RuntimeException ignored) {}
         }
     }
 
     private String statusLine() {
-        return "TV " + tvPowerState + "; vol/key webhooks "
+        return "TV " + tvPowerState
+            + "; IC " + intercomState + (intercomActive() ? "*" : "")
+            + "; vol/key webhooks "
             + (volumeWebhookId.length() > 0 && keyWebhookId.length() > 0 ? "ready" : "need ids");
     }
 

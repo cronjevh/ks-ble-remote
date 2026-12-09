@@ -3,7 +3,7 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.3 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.4 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
 
@@ -17,6 +17,7 @@ volume/mute fall through to the Echo.
 | Key | TV on | TV off |
 | --- | --- | --- |
 | `SEARCH` / voice | `ks://voice` (+ optional turn mute) | same |
+| D-pad OK / center | **Intercom:** answer while ringing, hang up in call; else TV OK | **Intercom** same; else Compass center |
 | Volume ± | Volume webhook `{direction}` + event `vaca_tv_remote` (hold ~200 ms) | Echo volume |
 | Mute | Key webhook `{type:mute}` | Echo mute |
 | Channel ± | `{type:channel,direction}` | pass |

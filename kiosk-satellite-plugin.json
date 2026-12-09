@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "ble-tv-remote",
   "name": "BLE TV Remote",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.3",
   "entryClass": "me.jxl.kiosk.plugins.bleremote.BleTvRemotePlugin",
-  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice; TV-on volume/key webhooks (dpad/OK/back/channel/mute/power); TV-off Compass absolute jumps. No APK fork.",
+  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice; TV-on volume/key webhooks; TV-off Compass; D-pad OK answers/ends intercom calls. No APK fork.",
   "author": "cronjevh",
   "license": "Apache-2.0",
   "capabilities": [
@@ -211,6 +211,46 @@
       "group": "Compass (TV off)"
     },
     {
+      "key": "intercomOkRemap",
+      "type": "boolean",
+      "title": "OK answers / ends intercom",
+      "default": true,
+      "group": "Intercom",
+      "description": "While a call is ringing, D-pad OK / center answers. While calling, in a call, or in an announcement, OK hangs up. Outside a call OK keeps TV select / Compass center."
+    },
+    {
+      "key": "intercomEsphome",
+      "type": "boolean",
+      "title": "Call ESPHome intercom actions",
+      "default": true,
+      "group": "Intercom",
+      "description": "Uses Home Assistant esphome.<node>_intercom_answer / _intercom_hangup so OK works without mapping Gestures. Needs ESPHome entities exposed and Intercom enabled."
+    },
+    {
+      "key": "esphomeNode",
+      "type": "string",
+      "title": "ESPHome node name",
+      "default": "",
+      "group": "Intercom",
+      "description": "Kiosk ESPHome node (example: kiosk-satellite-c63998). Leave blank to auto-discover from HA services ending in _intercom_answer."
+    },
+    {
+      "key": "intercomAnswerAction",
+      "type": "action",
+      "title": "Extra answer action",
+      "default": {},
+      "group": "Intercom",
+      "description": "Optional. Map to Accept intercom call if you prefer Gestures over ESPHome."
+    },
+    {
+      "key": "intercomHangupAction",
+      "type": "action",
+      "title": "Extra hang-up action",
+      "default": {},
+      "group": "Intercom",
+      "description": "Optional. Map to End the intercom call."
+    },
+    {
       "key": "showLastKey",
       "type": "boolean",
       "title": "Show readings",
@@ -235,16 +275,8 @@
       "title": "Mute key"
     },
     {
-      "id": "home",
-      "title": "Home key"
-    },
-    {
       "id": "back",
       "title": "Back key"
-    },
-    {
-      "id": "anyKey",
-      "title": "Any hardware key"
     },
     {
       "id": "dpadUp",
@@ -305,6 +337,14 @@
     {
       "id": "tvMode",
       "title": "TV power / mode"
+    },
+    {
+      "id": "intercomAnswer",
+      "title": "Intercom answer (OK while ringing)"
+    },
+    {
+      "id": "intercomHangup",
+      "title": "Intercom hang up (OK in call)"
     }
   ],
   "groups": [
@@ -318,6 +358,9 @@
       "title": "Compass (TV off)"
     },
     {
+      "title": "Intercom"
+    },
+    {
       "title": "Diagnostics",
       "readingsTitle": "Remote readings",
       "readings": [
@@ -328,7 +371,8 @@
         "text_sensor.compass_gate",
         "text_sensor.webhooks",
         "text_sensor.silence",
-        "text_sensor.last_voice"
+        "text_sensor.last_voice",
+        "text_sensor.intercom"
       ]
     }
   ]
