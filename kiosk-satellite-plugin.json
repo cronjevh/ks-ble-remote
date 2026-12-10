@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "ble-tv-remote",
   "name": "BLE TV Remote",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.3",
   "entryClass": "me.jxl.kiosk.plugins.bleremote.BleTvRemotePlugin",
-  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice; TV-on volume/key webhooks; TV-off Compass; D-pad OK answers/ends intercom calls. No APK fork.",
+  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice; TV-on volume/key webhooks; Plex/active-app D-pad \u2192 Hisense IR nav; TV-off Compass; D-pad OK answers/ends intercom. No APK fork.",
   "author": "cronjevh",
   "license": "Apache-2.0",
   "capabilities": [
@@ -76,6 +76,38 @@
       "default": true,
       "group": "TV on (webhooks)",
       "description": "Volume/mute/channel/dpad/OK/back/power/bookmark to HA webhooks + vaca_tv_remote events (VACA TvVolumeRouter)."
+    },
+    {
+      "key": "activeAppEntity",
+      "type": "entity",
+      "title": "TV active app sensor",
+      "default": "",
+      "group": "TV on (webhooks)",
+      "description": "Optional. Example: sensor.hisense_vidaa_tv_active_app. When the state matches TV nav apps (below), D-pad/OK/Back send Hisense IR instead of the channel picker / prev_channel."
+    },
+    {
+      "key": "tvNavApps",
+      "type": "string",
+      "title": "Apps that use IR D-pad nav",
+      "default": "plex",
+      "group": "TV on (webhooks)",
+      "description": "Comma-separated substrings matched case-insensitively against the active app sensor (default: plex)."
+    },
+    {
+      "key": "tvNavDevice",
+      "type": "string",
+      "title": "IR device for app nav",
+      "default": "hisense_tv",
+      "group": "TV on (webhooks)",
+      "description": "Broadlink / tv_assist_send device name for up/down/left/right/ok/back while a nav app is active."
+    },
+    {
+      "key": "tvNavRouting",
+      "type": "boolean",
+      "title": "Route D-pad to IR while nav app open",
+      "default": true,
+      "group": "TV on (webhooks)",
+      "description": "When on (default), matching active apps get Hisense IR arrows/OK/Back via script.tv_assist_send instead of the TV picker webhook path."
     },
     {
       "key": "volumeWebhookId",
@@ -368,6 +400,7 @@
         "text_sensor.last_action",
         "text_sensor.tv_power",
         "text_sensor.tv_route",
+        "text_sensor.active_app",
         "text_sensor.compass_gate",
         "text_sensor.webhooks",
         "text_sensor.silence",

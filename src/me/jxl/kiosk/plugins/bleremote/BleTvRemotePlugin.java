@@ -30,6 +30,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private static final String DEFAULT_VOICE_KEYS = "SEARCH,VOICE_ASSIST,ASSIST";
     private static final String DEFAULT_TV_POWER = "";
     private static final String DEFAULT_SILENCE = "";
+    private static final String DEFAULT_ACTIVE_APP = "";
+    private static final String DEFAULT_TV_NAV_APPS = "plex";
+    private static final String DEFAULT_TV_NAV_DEVICE = "hisense_tv";
     private static final String HA_EVENT = "vaca_tv_remote";
     /** Hold-to-ramp for volume (±); channel/dpad keep {@link #REPEAT_GAP_MS}. */
     private static final long VOLUME_REPEAT_GAP_MS = 200L;
@@ -52,10 +55,16 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private boolean discoverWebhooks = true;
     private String tvPowerEntity = DEFAULT_TV_POWER;
     private String silenceEntity = DEFAULT_SILENCE;
+    private String activeAppEntity = DEFAULT_ACTIVE_APP;
+    private String tvNavApps = DEFAULT_TV_NAV_APPS;
+    private String tvNavDevice = DEFAULT_TV_NAV_DEVICE;
+    private boolean tvNavRouting = true;
     private String subscribedPower = "";
     private String subscribedSilence = "";
+    private String subscribedActiveApp = "";
     private String tvPowerState = "unknown";
     private String silenceState = "unknown";
+    private String activeAppState = "unknown";
     private String haBaseUrl = "";
     private String volumeWebhookId = "";
     private String keyWebhookId = "";
@@ -115,6 +124,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         audioWebhookId = secret(settings.get("audioWebhookId"));
         String nextPower = str(settings.get("tvPowerEntity"), DEFAULT_TV_POWER).trim();
         String nextSilence = str(settings.get("silenceEntity"), DEFAULT_SILENCE).trim();
+        String nextActiveApp = str(settings.get("activeAppEntity"), DEFAULT_ACTIVE_APP).trim();
+        tvNavApps = str(settings.get("tvNavApps"), DEFAULT_TV_NAV_APPS).trim();
+        if (tvNavApps.length() == 0) tvNavApps = DEFAULT_TV_NAV_APPS;
+        tvNavDevice = str(settings.get("tvNavDevice"), DEFAULT_TV_NAV_DEVICE).trim();
+        if (tvNavDevice.length() == 0) tvNavDevice = DEFAULT_TV_NAV_DEVICE;
+        tvNavRouting = !Boolean.FALSE.equals(settings.get("tvNavRouting"));
 
         if (enabled) {
             host.subscribe("device.key");
@@ -139,6 +154,15 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 silenceEntity = "";
                 subscribedSilence = "";
                 silenceState = "unset";
+            }
+            if (nextActiveApp.length() > 0) subscribeActiveApp(nextActiveApp);
+            else {
+                if (subscribedActiveApp.length() > 0) {
+                    try { host.unsubscribe("ha.entity." + subscribedActiveApp); } catch (RuntimeException ignored) {}
+                }
+                activeAppEntity = "";
+                subscribedActiveApp = "";
+                activeAppState = "unset";
             }
             publishReadings(true);
             if (statusTile) host.publishStatusTile("remote", "BLE remote", "on", statusLine());
@@ -172,6 +196,11 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         }
         if (subscribedSilence.length() > 0 && event.equals("ks.ha.entity." + subscribedSilence)) {
             silenceState = stateOf(payload);
+            publishReadings(false);
+            return;
+        }
+        if (subscribedActiveApp.length() > 0 && event.equals("ks.ha.entity." + subscribedActiveApp)) {
+            activeAppState = stateOf(payload);
             publishReadings(false);
             return;
         }
@@ -293,6 +322,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             if (tvOn && tvOnRouting) {
                 if (repeat && now() - lastDpadAt < REPEAT_GAP_MS) return "tv-dpad-throttle";
                 lastDpadAt = now();
+                if (isTvNavApp()) {
+                    sendHisenseNav(dir);
+                    fireSafe("tvDpad" + capitalize(dir));
+                    runActionSafe("tvDpad" + capitalize(dir) + "Action");
+                    return "tv-nav-" + dir;
+                }
                 postKeyJson("{\"type\":\"dpad\",\"direction\":\"" + dir + "\"}");
                 fireSafe("tvDpad" + capitalize(dir));
                 runActionSafe("tvDpad" + capitalize(dir) + "Action");
@@ -313,6 +348,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             String intercomAct = routeIntercomOk();
             if (intercomAct != null) return intercomAct;
             if (tvOn && tvOnRouting) {
+                if (isTvNavApp()) {
+                    sendHisenseNav("ok");
+                    fireSafe("tvOk");
+                    runActionSafe("tvOkAction");
+                    return "tv-nav-ok";
+                }
                 postKeyJson("{\"type\":\"ok\"}");
                 fireSafe("tvOk");
                 runActionSafe("tvOkAction");
@@ -329,7 +370,14 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if ("BACK".equals(k) || "ESCAPE".equals(k)) {
             if (tvOn && tvOnRouting) {
                 if (repeat) return "tv-back-repeat";
-                // VACA: BACK → prev_channel while TV on
+                if (isTvNavApp()) {
+                    // In-app nav (e.g. Plex): Hisense Back, not prev_channel
+                    sendHisenseNav("back");
+                    fireSafe("tvPrevChannel");
+                    runActionSafe("tvPrevChannelAction");
+                    return "tv-nav-back";
+                }
+                // VACA: BACK → prev_channel while TV on (live TV / DStv)
                 postKeyJson("{\"type\":\"prev_channel\"}");
                 fireSafe("tvPrevChannel");
                 runActionSafe("tvPrevChannelAction");
@@ -703,9 +751,81 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             if (subscribedSilence.length() > 0) {
                 try { host.unsubscribe("ha.entity." + subscribedSilence); } catch (RuntimeException ignored) {}
             }
+            if (subscribedActiveApp.length() > 0) {
+                try { host.unsubscribe("ha.entity." + subscribedActiveApp); } catch (RuntimeException ignored) {}
+            }
         }
         subscribedPower = "";
         subscribedSilence = "";
+        subscribedActiveApp = "";
+    }
+
+    private void subscribeActiveApp(String entityId) {
+        if (entityId.equals(subscribedActiveApp)) { activeAppEntity = entityId; return; }
+        if (subscribedActiveApp.length() > 0) {
+            try { host.unsubscribe("ha.entity." + subscribedActiveApp); } catch (RuntimeException ignored) {}
+        }
+        activeAppEntity = entityId;
+        subscribedActiveApp = entityId;
+        activeAppState = "connecting";
+        try { host.subscribe("ha.entity." + entityId); } catch (RuntimeException e) {
+            host.log("subscribe " + entityId + ": " + e.getMessage());
+        }
+        Map<String, Object> args = new HashMap<String, Object>();
+        args.put("entityId", entityId);
+        final String expected = entityId;
+        host.executeCommand("getHaEntityState", args, new PluginHost.CommandCallback() {
+            @Override
+            public void onResult(boolean ok, Object data, String error) {
+                synchronized (BleTvRemotePlugin.this) {
+                    if (!ok || !(data instanceof Map)) return;
+                    if (!expected.equals(subscribedActiveApp)) return;
+                    activeAppState = stateOf((Map<?, ?>) data);
+                    publishReadings();
+                }
+            }
+        });
+    }
+
+    /** TV on + active app matches tvNavApps (e.g. plex) → Hisense IR arrows/OK/Back. */
+    private boolean isTvNavApp() {
+        if (!tvNavRouting || activeAppEntity.length() == 0) return false;
+        String st = activeAppState == null ? "" : activeAppState.toLowerCase(Locale.US);
+        if (st.length() == 0
+            || "unknown".equals(st)
+            || "unavailable".equals(st)
+            || "unset".equals(st)
+            || "connecting".equals(st)
+            || "none".equals(st)) {
+            return false;
+        }
+        for (String part : tvNavApps.split(",")) {
+            String app = part.trim().toLowerCase(Locale.US);
+            if (app.length() > 0 && st.indexOf(app) >= 0) return true;
+        }
+        return false;
+    }
+
+    private void sendHisenseNav(String command) {
+        if (host == null) return;
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("device", tvNavDevice);
+        data.put("command", command);
+        Map<String, Object> msg = new HashMap<String, Object>();
+        msg.put("type", "call_service");
+        msg.put("domain", "script");
+        msg.put("service", "tv_assist_send");
+        msg.put("service_data", data);
+        try {
+            host.haCall(msg, quietCallback("tv-nav-" + command));
+        } catch (UnsupportedOperationException e) {
+            host.log("haCall unavailable for tv_assist_send/" + command);
+        } catch (RuntimeException e) {
+            host.log("tv_assist_send " + command + ": " + e.getMessage());
+        }
+        // Observability only — must not use type dpad/ok/prev_channel (those open picker).
+        emitHaEvent("{\"type\":\"remote_key\",\"key\":\"" + command
+            + "\",\"app\":\"" + activeAppState + "\"}");
     }
 
 
@@ -869,7 +989,13 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         publishText("compass_gate", "Compass d-pad gate",
             !compassWhenTvOff ? "disabled" : (tvIsOn() ? "closed (TV on)" : "open (TV off)"));
         publishText("tv_route", "TV key route",
-            !tvOnRouting ? "disabled" : (tvIsOn() ? "webhooks (TV on)" : "echo/compass (TV off)"));
+            !tvOnRouting ? "disabled"
+                : (!tvIsOn() ? "echo/compass (TV off)"
+                    : (isTvNavApp() ? "nav IR (" + activeAppState + ")" : "webhooks (TV on)")));
+        publishText("active_app", "TV active app",
+            activeAppEntity.length() == 0 ? "unset"
+                : activeAppEntity + " = " + activeAppState
+                    + (isTvNavApp() ? " [nav]" : ""));
         publishText("last_action", "Last key action", lastAction);
         publishText("webhooks", "Webhook ids",
             "vol=" + (volumeWebhookId.length() > 0 ? "set" : "missing")
@@ -901,7 +1027,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host == null) return;
         for (String id : new String[] {
             "last_key", "last_voice", "tv_power", "compass_gate", "tv_route",
-            "last_action", "webhooks", "silence", "intercom"
+            "active_app", "last_action", "webhooks", "silence", "intercom"
         }) {
             try { host.removeTextSensor(id); } catch (RuntimeException ignored) {}
         }
@@ -909,6 +1035,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
     private String statusLine() {
         return "TV " + tvPowerState
+            + (isTvNavApp() ? "/" + activeAppState : "")
             + "; IC " + intercomState + (intercomActive() ? "*" : "")
             + "; vol/key webhooks "
             + (volumeWebhookId.length() > 0 && keyWebhookId.length() > 0 ? "ready" : "need ids");

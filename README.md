@@ -3,10 +3,14 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.5 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.6 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
 
+
+## 0.3.6
+
+When the TV is on and the optional **TV active app** sensor matches `tvNavApps` (default `plex`), D-pad arrows / OK / Back call `script.tv_assist_send` on `hisense_tv` (`up`/`down`/`left`/`right`/`ok`/`back`) instead of the channel-picker / `prev_channel` webhook path — so Plex (and similar apps) can be driven from the BLE remote.
 
 ## 0.3.5
 
@@ -26,9 +30,9 @@ volume/mute fall through to the Echo.
 | Volume ± | Volume webhook `{direction}` + event `vaca_tv_remote` (hold ~200 ms) | Echo volume |
 | Mute | Key webhook `{type:mute}` | Echo mute |
 | Channel ± | `{type:channel,direction}` | pass |
-| D-pad | `{type:dpad,direction}` | Compass absolute jump |
-| OK / Enter | `{type:ok}` | Compass center |
-| Back | `{type:prev_channel}` | Echo / KS back |
+| D-pad | Nav app (e.g. Plex): Hisense IR arrows; else `{type:dpad,direction}` (picker) | Compass absolute jump |
+| OK / Enter | Intercom first; else nav app → IR `ok`; else `{type:ok}` | Intercom / Compass center |
+| Back | Nav app → IR `back`; else `{type:prev_channel}` | Echo / KS back |
 | TV power / Insert / scan 427 | `{type:tv_mode}` (12 s guard) | same |
 | Bookmark | `{type:bookmark}` | same |
 | Other keys | `{type:unknown_key,code}` | pass |
@@ -42,9 +46,10 @@ Webhook IDs are secret settings (empty by default). If empty, the plugin still f
 
 1. Install the release ZIP in Kiosk Satellite → Plugin Manager → enable the plugin.
 2. Set **TV power entity** to your TV-on binary sensor.
-3. Set **Volume webhook ID** and **Key webhook ID**, leave **Auto-discover** on, or automate on `vaca_tv_remote`.
-4. Map **Compass (TV off)** d-pad actions to your Compass layout.
-5. Optional: silence switch + **Turn-silence webhook ID**.
+3. Optional: set **TV active app sensor** (e.g. `sensor.hisense_vidaa_tv_active_app`) so Plex gets IR D-pad/OK/Back.
+4. Set **Volume webhook ID** and **Key webhook ID**, leave **Auto-discover** on, or automate on `vaca_tv_remote`.
+5. Map **Compass (TV off)** d-pad actions to your Compass layout.
+6. Optional: silence switch + **Turn-silence webhook ID**.
 
 See [docs/PARITY.md](docs/PARITY.md) for the full VACA vs plugin key table.
 

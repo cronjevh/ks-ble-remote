@@ -21,16 +21,16 @@ HA event `vaca_tv_remote`.
 | Voice turn + silence switch on | Mute via turn webhook then unmute | — | `POST /api/webhook/{TV_TURN}` |
 | TV-off d-pad | — | View Assist `history.pushState` ring (house APK) | WebView JS (not in plugin SDK) |
 
-## Plugin implementation (0.3.2)
+## Plugin implementation (0.3.6 / from 0.3.2)
 
 | Key | TV on (plugin) | TV off (plugin) | Exact call | Gating |
 | --- | --- | --- | --- | --- |
 | Volume ± | `tv-volume-up/down` | `echo-volume` | Volume webhook `{direction}` **or** event `vaca_tv_remote` | TV on + `tvOnRouting`; **200 ms** hold |
 | Mute | `tv-mute` | `echo-mute` | Key webhook `{type:mute}` **or** event; 3 s guard | TV on |
 | Channel ± | `tv-channel-*` | `pass-channel` | `{type:channel,direction}` **or** event | TV on |
-| D-pad | `tv-dpad-*` | Compass `fireTrigger` / `runAction` | `{type:dpad,direction}` **or** event | TV on vs off + `compassWhenTvOff` |
-| OK / Enter | `tv-ok` | Compass center | `{type:ok}` **or** event | TV on vs off |
-| Back | `tv-prev-channel` | `echo-back` | `{type:prev_channel}` **or** event | TV on |
+| D-pad | `tv-nav-*` if active app matches `tvNavApps` (IR via `script.tv_assist_send`); else `tv-dpad-*` | Compass `fireTrigger` / `runAction` | IR arrows **or** `{type:dpad,direction}` | TV on + `activeAppEntity` / else picker |
+| OK / Enter | Intercom remap first; else `tv-nav-ok` (IR) or `tv-ok` | Compass center | IR `ok` **or** `{type:ok}` | TV on vs off |
+| Back | `tv-nav-back` (IR) if nav app; else `tv-prev-channel` | `echo-back` | IR `back` **or** `{type:prev_channel}` | TV on |
 | TV power / Insert / scan 427 | `tv-mode` | `tv-mode` | `{type:tv_mode}`; 12 s guard | Always |
 | Bookmark | `tv-bookmark` | `tv-bookmark` | `{type:bookmark}` | Always |
 | Search / voice | `voice` (+ optional turn mute) | same | `openKioskLink(ks://voice)` | Always |
