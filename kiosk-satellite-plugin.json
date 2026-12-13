@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "ble-tv-remote",
   "name": "BLE TV Remote",
-  "version": "0.3.6",
+  "version": "0.3.22",
   "apiVersion": 1,
   "minAndroidSdk": 24,
   "minAppVersion": "2026.12.3",
   "entryClass": "me.jxl.kiosk.plugins.bleremote.BleTvRemotePlugin",
-  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice; TV-on volume/key webhooks; Plex/active-app D-pad \u2192 Hisense IR nav; TV-off Compass; D-pad OK answers/ends intercom. No APK fork.",
+  "description": "VACA-compatible TV BLE remote for stock Kiosk Satellite: SEARCH to voice and again to stop the turn (speaking the TV mute through the turn-silence script); music playing on Sendspin owns the volume keys, D-pad left/right and OK; the TV switching on pauses music; with nothing playing and the TV off the volume keys move the kiosk's own volume; TV-on volume/key webhooks; Plex/active-app D-pad IR nav; TV-off Compass; OK answers/ends intercom; a click on every accepted key press. No APK fork.",
   "author": "cronjevh",
   "license": "Apache-2.0",
   "capabilities": [
@@ -21,6 +21,26 @@
     {
       "id": "rediscoverWebhooks",
       "title": "Rediscover webhook IDs"
+    },
+    {
+      "id": "testClick",
+      "title": "Play the accepted-press sound"
+    },
+    {
+      "id": "testReject",
+      "title": "Play the refused-press sound"
+    },
+    {
+      "id": "testThinkingCue",
+      "title": "Play the working cue"
+    },
+    {
+      "id": "testTurnMute",
+      "title": "Mute the TV for a turn now"
+    },
+    {
+      "id": "testTurnUnmute",
+      "title": "Undo the turn mute now"
     }
   ],
   "settings": [
@@ -30,7 +50,7 @@
       "title": "Handle remote keys",
       "default": true,
       "group": "Remote",
-      "description": "Subscribe to hardware keys. Keys are observational \u2014 enable Kiosk Mode (kiosk.enabled) AND Disable volume buttons (kiosk.disable_volume); disable_volume alone does nothing while kiosk mode is off."
+      "description": "Subscribe to hardware keys. Keys are observational — enable Kiosk Mode (kiosk.enabled) AND Disable volume buttons (kiosk.disable_volume); disable_volume alone does nothing while kiosk mode is off."
     },
     {
       "key": "voiceKeys",
@@ -51,6 +71,21 @@
       "key": "voiceAction",
       "type": "action",
       "title": "Extra voice action",
+      "default": {},
+      "group": "Remote"
+    },
+    {
+      "key": "voiceToggleStop",
+      "type": "boolean",
+      "title": "Voice key stops a running turn",
+      "default": true,
+      "group": "Remote",
+      "description": "While a voice turn is running (listening, processing or answering), the voice key sends ks://voice/stop instead of starting another turn. Off: every press starts a turn, as in VACA."
+    },
+    {
+      "key": "voiceStopAction",
+      "type": "action",
+      "title": "Extra stop action",
       "default": {},
       "group": "Remote"
     },
@@ -83,7 +118,7 @@
       "title": "TV active app sensor",
       "default": "",
       "group": "TV on (webhooks)",
-      "description": "Optional. Example: sensor.hisense_vidaa_tv_active_app. When the state matches TV nav apps (below), D-pad/OK/Back send Hisense IR instead of the channel picker / prev_channel."
+      "description": "Optional. Example: sensor.example_tv_active_app. When the state matches TV nav apps (below), D-pad/OK/Back send Hisense IR instead of the channel picker / prev_channel."
     },
     {
       "key": "tvNavApps",
@@ -131,7 +166,23 @@
       "title": "Turn-silence webhook ID",
       "default": "",
       "group": "TV on (webhooks)",
-      "description": "Optional. Mute/unmute around voice when the silence switch is on (VACA TV_TURN_WEBHOOK_ID)."
+      "description": "Optional fallback. Mute/unmute around voice when the silence switch is on (VACA TV_TURN_WEBHOOK_ID). The turn-silence scripts below are tried first."
+    },
+    {
+      "key": "turnMuteScript",
+      "type": "string",
+      "title": "Turn mute script",
+      "default": "script.ks_tv_turn_mute",
+      "group": "TV on (webhooks)",
+      "description": "Script the voice key calls to mute the TV for a turn. It owns the guards (assist mode, set off, already muted). Leave empty to use the turn webhook only."
+    },
+    {
+      "key": "turnUnmuteScript",
+      "type": "string",
+      "title": "Turn unmute script",
+      "default": "script.ks_tv_turn_unmute",
+      "group": "TV on (webhooks)",
+      "description": "Script called when the turn ends, to undo a mute that script made itself. Leave empty to use the turn webhook only."
     },
     {
       "key": "audioWebhookId",
@@ -187,6 +238,14 @@
       "group": "TV on (webhooks)"
     },
     {
+      "key": "tvModeAction",
+      "type": "action",
+      "title": "TV mode / power (extra)",
+      "default": {},
+      "group": "TV on (webhooks)",
+      "description": "Optional local action on a power press. HA already does the power work through the KEY webhook; this slot exists so the press has a hook without a forbidden trigger."
+    },
+    {
       "key": "tvOkAction",
       "type": "action",
       "title": "TV OK (extra)",
@@ -201,9 +260,47 @@
       "group": "TV on (webhooks)"
     },
     {
+      "key": "musicKeys",
+      "type": "boolean",
+      "title": "Remote drives the music while it plays",
+      "default": true,
+      "group": "Music",
+      "description": "On: the volume keys step the music, D-pad left/right skip, and D-pad OK pauses / resumes — all of these before the TV or Compass routing. Off: those keys keep their TV and Compass meanings."
+    },
+    {
+      "key": "musicVolumeStep",
+      "type": "number",
+      "title": "Music volume step",
+      "default": 5,
+      "min": 1,
+      "max": 25,
+      "step": 1,
+      "group": "Music",
+      "description": "Percent per music volume key press (1 to 25)."
+    },
+    {
+      "key": "ksVolumeWhenIdle",
+      "type": "boolean",
+      "title": "Volume keys move the kiosk volume",
+      "default": true,
+      "group": "Music",
+      "description": "With nothing playing and the TV off, the volume keys step this kiosk's own master volume. Off restores the old fall-through to the Echo, which Disable volume buttons blocks."
+    },
+    {
+      "key": "ksVolumeStep",
+      "type": "number",
+      "title": "Kiosk volume step",
+      "default": 5,
+      "min": 1,
+      "max": 25,
+      "step": 1,
+      "group": "Music",
+      "description": "Percent per master volume key press (1 to 25)."
+    },
+    {
       "key": "compassWhenTvOff",
       "type": "boolean",
-      "title": "D-pad \u2192 Compass while TV off",
+      "title": "D-pad → Compass while TV off",
       "default": true,
       "group": "Compass (TV off)"
     },
@@ -283,6 +380,33 @@
       "description": "Optional. Map to End the intercom call."
     },
     {
+      "key": "keyFeedback",
+      "type": "boolean",
+      "title": "Accepted-press click",
+      "default": true,
+      "group": "Feedback",
+      "description": "A short tick when the press was accepted, played from the plugin's own SoundPool on the sonification stream (no audio focus). Silent while the microphone is open."
+    },
+    {
+      "key": "keyFeedbackVolume",
+      "type": "number",
+      "title": "Key sound volume",
+      "default": 0.4,
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "group": "Feedback",
+      "description": "0 to 1, applied to both the accepted tick and the refused thud."
+    },
+    {
+      "key": "keyReject",
+      "type": "boolean",
+      "title": "Refused-press sound",
+      "default": true,
+      "group": "Feedback",
+      "description": "A low double thud when a press arrives but cannot act: a guard (mute, power), a power press while the TV is still starting, a channel or D-pad press inside its throttle. Holds and the repeats they cause stay quiet."
+    },
+    {
       "key": "showLastKey",
       "type": "boolean",
       "title": "Show readings",
@@ -295,6 +419,14 @@
       "title": "Status tile",
       "default": false,
       "group": "Diagnostics"
+    },
+    {
+      "key": "voiceThinkingCue",
+      "type": "boolean",
+      "title": "Thinking cue",
+      "default": true,
+      "group": "Feedback",
+      "description": "A soft two-tone fall when a voice turn starts working (KS voice.state processing). It answers the wait after a voice press, which otherwise has no sound at all until the reply. Distinct from the accepted tick and the refused thud; silent on the listening state so it never plays while the microphone is open."
     }
   ],
   "triggers": [
@@ -390,6 +522,9 @@
       "title": "Compass (TV off)"
     },
     {
+      "title": "Music"
+    },
+    {
       "title": "Intercom"
     },
     {
@@ -404,7 +539,11 @@
         "text_sensor.compass_gate",
         "text_sensor.webhooks",
         "text_sensor.silence",
+        "text_sensor.turn_gate",
+        "text_sensor.music",
+        "text_sensor.ks_volume",
         "text_sensor.last_voice",
+        "text_sensor.voice",
         "text_sensor.intercom"
       ]
     }
