@@ -49,6 +49,10 @@ jobs:
         with:
           path: tools/.deps
           key: tools-deps-${{ hashFiles('tools/test.py') }}
+          # A jar from an earlier cache is fine: tools/test.py verifies the sha256 and downloads
+          # only when the cached bytes are not the pinned artifact.
+          restore-keys: |
+            tools-deps-
 
       - name: Check (tests, gate self-tests, lint, manifest/asset/secret/history checks, build)
         run: make check

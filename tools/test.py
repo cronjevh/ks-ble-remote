@@ -23,11 +23,20 @@ from android_sdk import android_platform  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 JUNIT_VERSION = "1.10.2"
 JUNIT_SHA256 = "a1de557821293ce903c213c694165fff532cf92081bac4238b9e05b35f04f43f"
-JUNIT_URL = (
-    "https://repo1.maven.org/maven2/org/junit/platform/"
-    f"junit-platform-console-standalone/{JUNIT_VERSION}/"
-    f"junit-platform-console-standalone-{JUNIT_VERSION}.jar"
-)
+# Two mirrors: repo1 rate-limits shared CI addresses (HTTP 429), and the artifact is identical at
+# both. Whichever answers must still match the pinned sha256, so a mirror cannot substitute a jar.
+JUNIT_URLS = [
+    (
+        "https://repo1.maven.org/maven2/org/junit/platform/"
+        f"junit-platform-console-standalone/{JUNIT_VERSION}/"
+        f"junit-platform-console-standalone-{JUNIT_VERSION}.jar"
+    ),
+    (
+        "https://repo.maven.apache.org/maven2/org/junit/platform/"
+        f"junit-platform-console-standalone/{JUNIT_VERSION}/"
+        f"junit-platform-console-standalone-{JUNIT_VERSION}.jar"
+    ),
+]
 DEPS = ROOT / "tools" / ".deps"
 JUNIT_JAR = DEPS / f"junit-platform-console-standalone-{JUNIT_VERSION}.jar"
 TEST_PACKAGE = "me.jxl.kiosk.plugins.bleremote"
@@ -48,14 +57,20 @@ def junit_jar():
     DEPS.mkdir(parents=True, exist_ok=True)
     print(f"downloading junit-platform-console-standalone {JUNIT_VERSION} -> {JUNIT_JAR}")
     partial = JUNIT_JAR.with_suffix(".part")
-    try:
-        urllib.request.urlretrieve(JUNIT_URL, partial)
-    except Exception as error:  # noqa: BLE001 - any fetch failure is the same answer
-        partial.unlink(missing_ok=True)
+    last_error = None
+    for url in JUNIT_URLS:
+        try:
+            urllib.request.urlretrieve(url, partial)
+            last_error = None
+            break
+        except Exception as error:  # noqa: BLE001 - try the next mirror
+            last_error = error
+            partial.unlink(missing_ok=True)
+    if last_error is not None:
         raise SystemExit(
-            f"could not download the JUnit console jar: {error}\n"
+            f"could not download the JUnit console jar: {last_error}\n"
             f"place it at {JUNIT_JAR} (sha256 {JUNIT_SHA256}) to run the tests offline."
-        ) from error
+        ) from last_error
     found = digest(partial)
     if found != JUNIT_SHA256:
         partial.unlink(missing_ok=True)
