@@ -511,8 +511,10 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 break;
             case TV_DPAD:
                 postKeyJson("{\"type\":\"dpad\",\"direction\":\"" + d.direction + "\"}");
+                // Trigger only: the host caps a manifest at 50 settings, and the tvDpad* triggers
+                // (declared since 0.3.19 and working) already give Home Assistant this press. A
+                // second action slot per direction never had a value anywhere.
                 fireSafe("tvDpad" + KeyRouter.capitalize(d.direction));
-                runActionSafe("tvDpad" + KeyRouter.capitalize(d.direction) + "Action");
                 break;
             case TV_NAV:
                 applyTvNav(d.direction);
@@ -573,7 +575,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             runActionSafe("tvPrevChannelAction");
         } else {
             fireSafe("tvDpad" + KeyRouter.capitalize(command));
-            runActionSafe("tvDpad" + KeyRouter.capitalize(command) + "Action");
         }
     }
 

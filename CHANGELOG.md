@@ -4,13 +4,23 @@ Every release bumps `version` in `kiosk-satellite-plugin.json` and adds its entr
 commit**, so the manifest, the notes and the tag cannot drift apart. Earlier history is in `git log`
 and the README's release notes.
 
+## 0.3.21
+
+- **0.3.20 could not be installed, and this release fixes that.** Declaring the four TV d-pad action
+  slots took the manifest to 54 settings; Kiosk Satellite's `PluginManifest.kt` caps a plugin at
+  `MAX_SETTINGS = 50` and `installPlugin` answered `400 Too many settings` without staging it. The
+  four declarations and the two `runActionSafe` calls that used them are gone — the `tvDpad*`
+  triggers have covered the same press since 0.3.19, and no action slot ever had a value, so
+  nothing that worked is lost. The manifest is back to exactly 50, the host's ceiling.
+- `tools/check.py` now enforces the host's own caps (50 settings, 20 commands, 20 triggers, 20
+  buttons, 20 display groups) with a gate self-test, so the next addition fails here instead of on
+  the device after a restart.
+
 ## 0.3.20
 
-- The manifest now declares the four TV d-pad action slots (`tvDpadUpAction`, `tvDpadDownAction`,
-  `tvDpadLeftAction`, `tvDpadRightAction`). The plugin has always run them on a TV-on d-pad press,
-  but they were never declared, so every such press logged `Unknown action setting` and no choice
-  could be saved into them. Found by `tools/check.py` (manifest ↔ code cross-check) — not by a
-  complaint, which is the point of the gate.
+- ~~The manifest now declares the four TV d-pad action slots.~~ Reverted in 0.3.21: it took the
+  manifest past the host's 50-setting cap, so 0.3.20 was never installable. A TV-on d-pad press logs
+  `Unknown action setting` for a slot nobody can fill; the `tvDpad*` trigger is the supported path.
 
 ## 0.3.19
 

@@ -87,6 +87,15 @@ def case_unparsable_call_site(work):
     return "a reading published through an unreadable call site is caught", check(work), False
 
 
+def case_over_the_host_cap(work):
+    manifest_path = work / "kiosk-satellite-plugin.json"
+    manifest = json.loads(manifest_path.read_text())
+    extra = dict(manifest["settings"][0], key="oneSettingTooMany")
+    manifest["settings"].append(extra)
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    return "a manifest past the host's 50-setting cap is caught", check(work), False
+
+
 def case_channel_without_effect(work):
     plugin = work / "src/me/jxl/kiosk/plugins/bleremote/BleTvRemotePlugin.java"
     edit(plugin, '''            case TV_BOOKMARK:
@@ -143,6 +152,7 @@ CASES = [
     case_duplicate_setting,
     case_unknown_setting_type,
     case_unparsable_call_site,
+    case_over_the_host_cap,
     case_channel_without_effect,
     case_private_ip_in_doc,
     case_private_hostname,

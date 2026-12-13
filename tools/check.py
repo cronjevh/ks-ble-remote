@@ -34,6 +34,10 @@ DIRECTION_SETS = {
     "dpad": ("Up", "Down", "Left", "Right"),
 }
 
+# Kiosk Satellite's own cap (android/.../plugins/PluginManifest.kt: MAX_SETTINGS = 50). Exceed it
+# and installPlugin answers 400 "Too many settings" before the plugin is even staged.
+HOST_CAP_SETTINGS = 50
+
 SETTING_TYPES = {"boolean", "text", "string", "entity", "secret", "action", "number", "select", "list"}
 
 failures = []
@@ -197,6 +201,23 @@ def check_manifest(manifest):
             fail(f"no duplicate {label}s", str(dupes))
         else:
             ok(f"no duplicate {label}s", str(len(values)))
+
+    # PluginManifest.kt rejects the whole install past these counts ("Too many settings") — a
+    # manifest that passes here and fails there wastes a device restart per attempt. Buttons and
+    # display groups are counted the same way when they are declared.
+    caps = {
+        "settings": (len(settings_list), HOST_CAP_SETTINGS),
+        "commands": (len(commands_list), 20),
+        "triggers": (len(triggers_list), 20),
+        "buttons": (len(manifest.get("buttons") or []), 20),
+        "display groups": (len(manifest.get("groups") or []), 20),
+    }
+    over = [f"{name} {count} > {cap}" for name, (count, cap) in caps.items() if count > cap]
+    if over:
+        fail("the manifest fits the host's limits", "; ".join(over))
+    else:
+        ok("the manifest fits the host's limits",
+           f"settings {caps['settings'][0]}/{HOST_CAP_SETTINGS}")
 
     types = {str(s.get("type")) for s in settings_list}
     bad_types = sorted(types - SETTING_TYPES)

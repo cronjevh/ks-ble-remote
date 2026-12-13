@@ -90,6 +90,7 @@ kept honest by `tools/test_gates.py`, which injects a defect per gate and assert
 | Tests compile and pass; the suite is never empty | `tools/test.py` (`--fail-if-no-tests`, non-zero exit) |
 | Our sources are warning-clean | `tools/lint.py` (`-Xlint:all -Werror`) |
 | Manifest ↔ code: readings, settings, triggers, commands, channel coverage | `tools/check.py` |
+| The manifest fits the host's caps (50 settings, 20 commands/triggers/buttons/groups) | `tools/check.py` |
 | Every call site is a shape the check understands | `tools/check.py` (an unparsed call site fails) |
 | Manifest structure: duplicate ids, setting types | `tools/check.py` |
 | Version + CHANGELOG move with the behaviour | `tools/check.py` |
