@@ -80,6 +80,29 @@ python3 tools/verify_device.py audible --confirm-audible          # the sounds: 
    `tvDpad*Action` settings that never existed, so every TV d-pad press logged
    "Unknown action setting".
 
+## What is enforced, and what is only stated
+
+A rule with no tooling behind it is a review rule, and saying so is part of the rule. This table is
+kept honest by `tools/test_gates.py`, which injects a defect per gate and asserts it fails.
+
+| Rule | Enforced by |
+| --- | --- |
+| Tests compile and pass; the suite is never empty | `tools/test.py` (`--fail-if-no-tests`, non-zero exit) |
+| Our sources are warning-clean | `tools/lint.py` (`-Xlint:all -Werror`) |
+| Manifest ↔ code: readings, settings, triggers, commands, channel coverage | `tools/check.py` |
+| Every call site is a shape the check understands | `tools/check.py` (an unparsed call site fails) |
+| Manifest structure: duplicate ids, setting types | `tools/check.py` |
+| Version + CHANGELOG move with the behaviour | `tools/check.py` |
+| No secrets, private addresses, hostnames or home paths — in the tree **or the history** | `tools/check.py` |
+| Tag publishes only from a matching version on `main` | `.github/workflows/build.yml` |
+| The gates themselves work | `tools/test_gates.py` |
+| *Test fails before the change and passes after* | **review** — the PR checklist asks for both outputs |
+| *A device test restores the room* | **partly** — `verify_device.py restore` proves the values it can; the audible run is a human check |
+| *One plugin install per change batch* | **review** |
+| *A reading never claims what it has not confirmed* | **review** — the effect tests grade `requested` vs `confirmed` |
+| *Verify transitions, not snapshots* | **review** |
+| *Every claim labelled proven or inferred* | **review** |
+
 ## Three assumptions that have already burned this project
 
 1. **A percent-of-fader ramp is not an IR increment.** A TV volume hold sends one small IR increment

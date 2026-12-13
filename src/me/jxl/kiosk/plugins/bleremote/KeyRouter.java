@@ -91,7 +91,8 @@ public final class KeyRouter {
                 state.lastKsVolumeAt = now;
                 return RouteDecision.act(RouteDecision.Channel.KS_VOLUME, "ks-volume-" + dir, dir, repeat);
             }
-            RouteDecision blocked = tvPrerequisite(state, "tv-volume-" + dir);
+            RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_VOLUME,
+                "tv-volume-" + dir, repeat);
             if (blocked != null) return blocked;
             if (repeat && now - state.lastVolumeAt < VOLUME_REPEAT_GAP_MS) {
                 return RouteDecision.throttled("tv-volume-throttle");
@@ -105,10 +106,11 @@ public final class KeyRouter {
             || ("UNKNOWN".equals(k) && event.scanCode == 145)) {
             if (repeat) return RouteDecision.ignored("mute-repeat");
             if (!tvRouted) return RouteDecision.pass("echo-mute");
-            RouteDecision blocked = tvPrerequisite(state, "tv-mute");
+            RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_MUTE,
+                "tv-mute", repeat);
             if (blocked != null) return blocked;
             if (now - state.lastMuteAt < MUTE_GUARD_MS) {
-                return RouteDecision.refused("tv-mute-guard", "muted under 3 s ago");
+                return RouteDecision.refused("tv-mute-guard", "muted under 3 s ago", repeat);
             }
             state.lastMuteAt = now;
             return RouteDecision.act(RouteDecision.Channel.TV_MUTE, "tv-mute");
@@ -117,7 +119,8 @@ public final class KeyRouter {
         // ---- channels -----------------------------------------------------
         if ("CHANNEL_UP".equals(k) || "CHANNEL_DOWN".equals(k)) {
             if (!tvRouted) return RouteDecision.pass("pass-channel");
-            RouteDecision blocked = tvPrerequisite(state, "tv-channel");
+            RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_CHANNEL,
+                "tv-channel", repeat);
             if (blocked != null) return blocked;
             if (repeat && now - state.lastChannelAt < REPEAT_GAP_MS) {
                 return RouteDecision.throttled("tv-channel-throttle");
@@ -140,7 +143,8 @@ public final class KeyRouter {
                     next ? "music-next" : "music-previous", next ? "next" : "previous", repeat);
             }
             if (tvRouted) {
-                RouteDecision blocked = tvPrerequisite(state, "tv-dpad-" + dir);
+                RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_DPAD,
+                    "tv-dpad-" + dir, repeat);
                 if (blocked != null) return blocked;
                 if (repeat && now - state.lastDpadAt < REPEAT_GAP_MS) {
                     return RouteDecision.throttled("tv-dpad-throttle");
@@ -175,7 +179,8 @@ public final class KeyRouter {
                 return RouteDecision.act(RouteDecision.Channel.MUSIC_PAUSE, "music-pause");
             }
             if (tvRouted) {
-                RouteDecision blocked = tvPrerequisite(state, "tv-ok");
+                RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_OK,
+                    "tv-ok", repeat);
                 if (blocked != null) return blocked;
                 if (isTvNavApp(state)) {
                     return RouteDecision.act(RouteDecision.Channel.TV_NAV, "tv-nav-ok", "ok", false);
@@ -196,7 +201,8 @@ public final class KeyRouter {
         if ("BACK".equals(k) || "ESCAPE".equals(k)) {
             if (tvRouted) {
                 if (repeat) return RouteDecision.ignored("tv-back-repeat");
-                RouteDecision blocked = tvPrerequisite(state, "tv-back");
+                RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_BACK,
+                    "tv-back", repeat);
                 if (blocked != null) return blocked;
                 if (isTvNavApp(state)) {
                     // In-app nav (e.g. Plex): Hisense Back, not prev_channel.
@@ -213,12 +219,15 @@ public final class KeyRouter {
             || "STB_POWER".equals(k) || "AVR_POWER".equals(k)) {
             if (repeat) return RouteDecision.ignored("tv-mode-repeat");
             if (now - state.lastTvModeAt < TV_MODE_GUARD_MS) {
-                return RouteDecision.refused("tv-mode-guard", "power pressed under 12 s ago");
+                return RouteDecision.refused("tv-mode-guard", "power pressed under 12 s ago", repeat);
             }
             if (!tvOn && now - state.lastTvModeAt < POWER_START_WINDOW_MS) {
-                return RouteDecision.refused("tv-mode-starting", "the set is still starting");
+                return RouteDecision.refused("tv-mode-starting", "the set is still starting", repeat);
             }
-            RouteDecision blocked = tvPrerequisite(state, "tv-mode");
+            // Deliberately not gated on the TV power entity: this is the key that must work while
+            // the set's state is unknown, which is exactly the state it may be in.
+            RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_MODE,
+                "tv-mode", repeat);
             if (blocked != null) return blocked;
             state.lastTvModeAt = now;
             return RouteDecision.act(RouteDecision.Channel.TV_MODE, "tv-mode");
@@ -226,14 +235,16 @@ public final class KeyRouter {
 
         if ("BOOKMARK".equals(k)) {
             if (repeat) return RouteDecision.ignored("bookmark-repeat");
-            RouteDecision blocked = tvPrerequisite(state, "tv-bookmark");
+            RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_BOOKMARK,
+                "tv-bookmark", repeat);
             if (blocked != null) return blocked;
             return RouteDecision.act(RouteDecision.Channel.TV_BOOKMARK, "tv-bookmark");
         }
 
         if ("HOME".equals(k) || "MOVE_HOME".equals(k)) {
             if (tvRouted) {
-                RouteDecision blocked = tvPrerequisite(state, "tv-home-as-unknown");
+                RouteDecision blocked = tvPrerequisite(state,
+                    RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-home-as-unknown", repeat);
                 if (blocked != null) return blocked;
                 return RouteDecision.act(RouteDecision.Channel.TV_UNKNOWN_KEY,
                     "tv-home-as-unknown", null, event.code, repeat);
@@ -245,7 +256,8 @@ public final class KeyRouter {
             || "INFO".equals(k) || "GUIDE".equals(k) || "PROG_RED".equals(k)
             || "PROG_GREEN".equals(k) || "PROG_YELLOW".equals(k) || "PROG_BLUE".equals(k)) {
             if (tvRouted) {
-                RouteDecision blocked = tvPrerequisite(state, "tv-unknown-" + k);
+                RouteDecision blocked = tvPrerequisite(state,
+                    RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-unknown-" + k, repeat);
                 if (blocked != null) return blocked;
                 return RouteDecision.act(RouteDecision.Channel.TV_UNKNOWN_KEY,
                     "tv-unknown-" + k, null, event.code, repeat);
@@ -255,7 +267,8 @@ public final class KeyRouter {
 
         // Other remote keys while TV on -> unknown_key webhook (VACA).
         if (tvRouted) {
-            RouteDecision blocked = tvPrerequisite(state, "tv-unknown");
+            RouteDecision blocked = tvPrerequisite(state,
+                RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-unknown", repeat);
             if (blocked != null) return blocked;
             return RouteDecision.act(RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-unknown", null,
                 event.code, repeat);
@@ -316,18 +329,29 @@ public final class KeyRouter {
     }
 
     /**
-     * Prerequisites for any TV-bound press. Returns null when the press may proceed, or a refusal
-     * that says which piece is missing — a press that cannot reach the set must say so, because a
-     * silent or falsely-accepted press reads as "the remote is broken".
+     * Prerequisites for a TV-bound press: can this press reach the set at all? Returns null when it
+     * may proceed, or a refusal naming what is missing — a press that cannot act must say so, because
+     * a silent or falsely-accepted press reads as "the remote is broken".
+     *
+     * Reachability is per channel, because the channels do not share a path: volume posts through
+     * the volume webhook, everything else through the key webhook, and the Home Assistant event, the
+     * declared triggers and an armed action setting are each a path of their own. Passing
+     * {@code hasVolumeWebhook} as proof for the key channels (or the reverse) would let a press
+     * through that then posts nothing — the silent press this gate exists to remove.
+     *
+     * Deliberately silent on repeats: a hold that cannot act must not thud once per repeat event.
      */
-    private static RouteDecision tvPrerequisite(RouterState state, String action) {
-        boolean canReach = state.hasKeyWebhook || state.hasVolumeWebhook
-            || state.postHaEvent || state.fireTriggers;
+    private static RouteDecision tvPrerequisite(RouterState state, RouteDecision.Channel channel,
+                                                String action, boolean repeat) {
+        boolean volumePath = state.hasVolumeWebhook;
+        boolean keyPath = state.hasKeyWebhook;
+        boolean canReach = (channel == RouteDecision.Channel.TV_VOLUME ? volumePath : keyPath)
+            || state.postHaEvent
+            || state.fireTriggers
+            || state.tvActionsArmed;
         if (!canReach) {
-            return RouteDecision.refused(action, "no webhook id, event posting or trigger to reach the TV");
-        }
-        if (!state.hasTvPowerEntity) {
-            return RouteDecision.refused(action, "no TV power entity set, so the set's state is unknown");
+            return RouteDecision.refused(action,
+                "no webhook id, event, trigger or action setting to reach the TV", repeat);
         }
         return null;
     }

@@ -63,21 +63,22 @@ public final class RouteDecision {
     public final String direction;
     /** Key code, for the unknown_key webhook. */
     public final int code;
+    /** A hold's repeat event: it may act, but it gets no sound. */
     public final boolean repeat;
-    /** The press arrived during a hold (so it gets no sound even when it acts). */
-    public final boolean muted;
+    /** The voice turn asked for the TV to be muted for the turn (VOICE_START only). */
+    public final boolean muteForTurn;
     /** For a refusal: why, in words the reading can carry. */
     public final String reason;
 
     private RouteDecision(Kind kind, Channel channel, String action, String direction, int code,
-                          boolean repeat, boolean muted, String reason) {
+                          boolean repeat, boolean muteForTurn, String reason) {
         this.kind = kind;
         this.channel = channel;
         this.action = action;
         this.direction = direction;
         this.code = code;
         this.repeat = repeat;
-        this.muted = muted;
+        this.muteForTurn = muteForTurn;
         this.reason = reason;
     }
 
@@ -86,19 +87,19 @@ public final class RouteDecision {
     }
 
     static RouteDecision act(Channel channel, String action, String direction, boolean repeat) {
-        return new RouteDecision(Kind.ACT, channel, action, direction, -1, repeat, repeat, null);
+        return new RouteDecision(Kind.ACT, channel, action, direction, -1, repeat, false, null);
     }
 
     static RouteDecision act(Channel channel, String action, String direction, int code, boolean repeat) {
-        return new RouteDecision(Kind.ACT, channel, action, direction, code, repeat, repeat, null);
+        return new RouteDecision(Kind.ACT, channel, action, direction, code, repeat, false, null);
     }
 
     /** The voice key: whether the turn-silence script should be asked, and why not when it should not. */
-    static RouteDecision voice(boolean muted, String skipReason, boolean repeat) {
+    static RouteDecision voice(boolean muteForTurn, String skipReason, boolean repeat) {
         // reason carries the skip note, so the reading and the log can both say why the set was
         // left alone ("skipped: TV off") instead of leaving a silent gap next to the voice key.
         return new RouteDecision(Kind.ACT, Channel.VOICE_START,
-            muted ? "voice+turn-mute" : "voice", null, -1, repeat, muted, skipReason);
+            muteForTurn ? "voice+turn-mute" : "voice", null, -1, repeat, muteForTurn, skipReason);
     }
 
     static RouteDecision pass(String action) {
@@ -106,7 +107,12 @@ public final class RouteDecision {
     }
 
     static RouteDecision refused(String action, String reason) {
-        return new RouteDecision(Kind.REFUSED, Channel.NONE, action, null, -1, false, false, reason);
+        return refused(action, reason, false);
+    }
+
+    /** A refusal on a hold's repeat still says REFUSED, but it must not thud or log per event. */
+    static RouteDecision refused(String action, String reason, boolean repeat) {
+        return new RouteDecision(Kind.REFUSED, Channel.NONE, action, null, -1, repeat, false, reason);
     }
 
     static RouteDecision throttled(String action) {

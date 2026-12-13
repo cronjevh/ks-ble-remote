@@ -43,8 +43,13 @@ device-readings:
 device-safe:
 	$(PYTHON) tools/verify_device.py safe
 
-# Opt-in, one run at a time, only when the room agrees.
+# Opt-in, one run at a time, only when the room agrees. CONFIRM is deliberately a human step:
+#   make device-audible CONFIRM=yes
 device-audible:
+	@test -n "$(CONFIRM)" || { \
+		echo "device-audible makes the Show click and thud. Ask the people in the room, then"; \
+		echo "re-run with: make device-audible CONFIRM=yes"; \
+		exit 2; }
 	$(PYTHON) tools/verify_device.py audible --confirm-audible
 
 # Drop the pinned test/build dependency so the next run fetches and re-verifies it.

@@ -162,6 +162,17 @@ final class Fixture {
             "active", Boolean.TRUE, "playing", Boolean.TRUE, "volume", null, "title", "Test track"));
     }
 
+    /** Push the TV power entity's current state as an event (an "on" that is not an edge). */
+    void tvStateEvent(String state) {
+        tvState = state;
+        plugin.onEvent("ks.ha.entity." + TV, FakePluginHost.map("status", "available", "state", state));
+    }
+
+    void silenceSwitchEvent(String state) {
+        silenceState = state;
+        plugin.onEvent("ks.ha.entity." + SILENCE, FakePluginHost.map("status", "available", "state", state));
+    }
+
     void musicPaused() {
         musicActive = true;
         musicPlaying = false;
@@ -193,6 +204,23 @@ final class Fixture {
         plugin.onEvent("ks.device.key", FakePluginHost.map(
             "action", "down", "key", key, "code", Integer.valueOf(-1),
             "scanCode", Integer.valueOf(-1), "repeat", Integer.valueOf(1)));
+    }
+
+    /**
+     * Wait past the plugin's reading-publish gap (200 ms). Readings are coalesced, so a press in the
+     * first moments after start would not repaint them; tests that assert a reading wait here first.
+     */
+    void settle() {
+        try {
+            Thread.sleep(260);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** How many times the plugin has asked the player for its state. */
+    int nowPlayingCalls() {
+        return nowPlayingCalls;
     }
 
     String sensor(String key) {

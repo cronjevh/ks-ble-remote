@@ -132,6 +132,8 @@ def main():
         "test_plugin_manifest.py",
         "test_plugin_assets.py",
         "test_community_plugins.py",
+        # The gates themselves: each case injects a defect and asserts check.py fails on it.
+        "test_gates.py",
     ):
         subprocess.run([sys.executable, str(root / "tools" / script)], check=True)
 

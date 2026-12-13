@@ -76,6 +76,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private String tvNavApps = DEFAULT_TV_NAV_APPS;
     private String tvNavDevice = DEFAULT_TV_NAV_DEVICE;
     private boolean tvNavRouting = true;
+    /** At least one action setting holds a choice, so a press has a route the router cannot see. */
+    private boolean tvActionsArmed;
     private String subscribedPower = "";
     private String subscribedSilence = "";
     private String subscribedActiveApp = "";
@@ -195,6 +197,16 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         tvNavDevice = str(settings.get("tvNavDevice"), DEFAULT_TV_NAV_DEVICE).trim();
         if (tvNavDevice.length() == 0) tvNavDevice = DEFAULT_TV_NAV_DEVICE;
         tvNavRouting = !Boolean.FALSE.equals(settings.get("tvNavRouting"));
+        // Any armed action setting is a way for a press to reach the TV that the router cannot see,
+        // so it counts as reachable. Derived from the settings map rather than a key list, which
+        // would have to be kept in step with the manifest.
+        tvActionsArmed = false;
+        for (Map.Entry<String, Object> entry : settings.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().endsWith("Action") && armed(entry.getValue())) {
+                tvActionsArmed = true;
+                break;
+            }
+        }
 
         if (enabled) {
             host.subscribe("device.key");
@@ -415,9 +427,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         s.musicKeys = musicKeys;
         s.musicActive = musicActive;
         s.musicPlaying = musicPlaying;
-        s.musicVolumeStep = musicVolumeStep;
         s.ksVolumeWhenIdle = ksVolumeWhenIdle;
-        s.ksVolumeStep = ksVolumeStep;
         s.voiceKeys = voiceKeys;
         s.voiceState = voiceState;
         s.voiceToggleStop = voiceToggleStop;
@@ -429,6 +439,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         s.hasKeyWebhook = keyWebhookId.length() > 0;
         s.postHaEvent = postHaEvent;
         s.fireTriggers = fireTriggers;
+        s.tvActionsArmed = tvActionsArmed;
         s.nowMs = now();
         s.lastVoiceStartAt = lastVoiceStartAt;
         s.lastVolumeAt = lastVolumeAt;
@@ -459,7 +470,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private void apply(RouteDecision d) {
         switch (d.channel) {
             case VOICE_START:
-                startVoiceTurn(d.muted, d.reason);
+                startVoiceTurn(d.muteForTurn, d.reason);
                 break;
             case VOICE_STOP:
                 stopVoice();
@@ -541,7 +552,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             case INTERCOM_HANGUP:
                 handleIntercomHangup();
                 break;
+            case NONE:
+                break;
             default:
+                // A Channel the router can return but this switch does not handle would otherwise
+                // read as an accepted press that does nothing. Say so instead.
+                host.log("unhandled route: " + d);
                 break;
         }
     }
@@ -1641,6 +1657,14 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
     private static String str(Object v, String def) {
         return v == null ? def : String.valueOf(v);
+    }
+
+    /** An action setting holds a choice: the host stores {} when nothing is chosen. */
+    private static boolean armed(Object value) {
+        if (value == null) return false;
+        if (value instanceof Map) return !((Map<?, ?>) value).isEmpty();
+        String s = String.valueOf(value).trim();
+        return s.length() > 2 && !"{}".equals(s) && !"null".equals(s);
     }
 
     private static boolean truthful(Object v) {

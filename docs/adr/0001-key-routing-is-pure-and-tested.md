@@ -43,6 +43,15 @@ not larger.
 - The snapshot must be kept honest: a field the router needs but the plugin does not fill in reads
   as its default. `Fixture` + the effect tests catch the common cases (TV state, music state, voice
   state, webhook presence).
-- Refusals are now logged with their reason. That is a deliberate, small behaviour change: a guarded
-  press used to be silent in the log, which made "the guard fired" indistinguishable from "the press
-  never arrived".
+- Refusals are now logged **and published** with their reason. That is a deliberate, small behaviour
+  change: a guarded press used to be silent in both, which made "the guard fired" indistinguishable
+  from "the press never arrived". The cost is that `last_action` repaints on a refused press.
+- The router can now refuse a press outright (`Kind.REFUSED`) when the configuration gives it no way
+  to reach the TV. Reachability is per channel — the volume webhook, the key webhook, the Home
+  Assistant event, the declared triggers and an armed action setting are five different paths — and
+  it is deliberately **not** gated on knowing the set's state: the power and bookmark keys must work
+  while the state is unknown, which is exactly the state they may be called in.
+- A refusal carries the repeat flag, so a held key that cannot act does not thud once per repeat
+  event. The first version did, which is the same hold-flood class of bug 0.3.3 was about.
+- Two fields the router never read (`musicVolumeStep`, `ksVolumeStep`) are gone from the snapshot:
+  advertising state the policy does not use is how a future rule reads the wrong source of truth.

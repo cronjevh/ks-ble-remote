@@ -50,6 +50,10 @@ class Failure(Exception):
 
 class Kiosk:
     def __init__(self, host, timeout=15):
+        if "@" in host:
+            # A URL with userinfo would put a credential in the process list, the logs and any
+            # paste of this output. The password belongs in KIOSK_ADMIN_PASS, nowhere else.
+            raise Failure("the admin URL must not carry credentials; set KIOSK_ADMIN_PASS instead")
         self.host = host.rstrip("/")
         self.timeout = timeout
         self.token = None
@@ -171,12 +175,16 @@ def state_of_entity(kiosk, entity_id):
 
 # ---- preflight ---------------------------------------------------------------
 
+# Matched as prefixes, so a renamed or suffixed host key (audio.media_volume_pct) is still caught.
 RESTORABLE_PREFIXES = ("audio.media_volume", "audio.master_volume", "audio.mic_gain_db")
 
 
 def capture_state(kiosk):
     settings = kiosk.settings()
-    restorable = {key: value for key, value in settings.items() if key in RESTORABLE_PREFIXES}
+    restorable = {
+        key: value for key, value in settings.items()
+        if any(key.startswith(prefix) for prefix in RESTORABLE_PREFIXES)
+    }
     readings = plugin_readings(kiosk)
     tv_entity = entity_of(readings.get("tv_power"))
     silence_entity = entity_of(readings.get("silence"))
@@ -195,7 +203,12 @@ def capture_state(kiosk):
 
 
 def write_snapshot(snapshot, path):
-    path = Path(path)
+    path = Path(path).resolve()
+    artifacts = (ROOT / "artifacts").resolve()
+    if ROOT.resolve() in path.parents and artifacts not in path.parents:
+        # The snapshot records the device address; writing it a tracked path is how a local detail
+        # ends up committed. artifacts/ is gitignored, so only it is allowed.
+        raise Failure(f"refusing to write a snapshot to {path}: use the gitignored artifacts/ directory")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
     return path
@@ -235,6 +248,7 @@ def cmd_install(kiosk, args):
         raise Failure(f"{package.name} is over the 4 MB install cap")
     kiosk.login()
     before = installed_plugin(kiosk)
+    target = package_version(package)
     encoded = base64.b64encode(package.read_bytes()).decode("ascii")
     print(f"installing      {package.name} ({package.stat().st_size} bytes)")
     print("note            an install restarts Kiosk Satellite: the wake word and any playback stop")
@@ -252,10 +266,24 @@ def cmd_install(kiosk, args):
     print(f"state           running={plugin.get('running')} error={plugin.get('error')!r}")
     if not plugin.get("running") or plugin.get("error") not in (None, ""):
         raise Failure("the new version is not running cleanly")
+    if target and plugin.get("version") != target:
+        # An install the device ignored leaves the old build running, and every later reading would
+        # be attributed to code that was never deployed.
+        raise Failure(f"the device still reports {plugin.get('version')}, not the packaged {target}")
+    print(f"proven          the device reports the packaged version {target}")
     return 0
 
 
 # ---- readings ----------------------------------------------------------------
+
+def package_version(package):
+    """The version inside the zip's manifest, which is what the device must report afterwards."""
+    import zipfile
+
+    with zipfile.ZipFile(package) as archive:
+        manifest = json.loads(archive.read("kiosk-satellite-plugin.json").decode("utf-8"))
+    return manifest.get("version")
+
 
 def cmd_readings(kiosk, args):
     kiosk.login()
@@ -269,6 +297,24 @@ def cmd_readings(kiosk, args):
 
 
 # ---- safe --------------------------------------------------------------------
+
+def ha_service(domain, service, entity_id):
+    """Call one Home Assistant service, when this host has an HA token. True when accepted."""
+    ha_url = os.environ.get(HA_URL_ENV)
+    token = os.environ.get(HA_TOKEN_ENV)
+    if not ha_url or not token:
+        return False
+    body = json.dumps({"entity_id": entity_id}).encode("utf-8")
+    request = urllib.request.Request(
+        f"{ha_url.rstrip('/')}/api/services/{domain}/{service}", data=body, method="POST")
+    request.add_header("Authorization", "Bearer " + token)
+    request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return 200 <= response.status < 300
+    except Exception:  # noqa: BLE001 - reported by the caller as "not restored"
+        return False
+
 
 def turn_script_last_triggered(service):
     """HA-side proof that a script actually ran, when this host has an HA token."""
@@ -349,24 +395,47 @@ def cmd_safe(kiosk, args):
 
 def cmd_restore(kiosk, args):
     snapshot = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    saved = snapshot.get("settings", {})
+    if not saved:
+        # "proven 0 settings match" would be a proof of nothing: refuse rather than report success.
+        raise Failure("the snapshot holds no restorable settings — nothing could be proven restored")
     kiosk.login()
     current = kiosk.settings()
-    patch = {}
-    for key, value in snapshot.get("settings", {}).items():
-        if key in current and current[key] != value:
-            patch[key] = value
+    patch = {key: value for key, value in saved.items() if key in current and current[key] != value}
+    unknown = sorted(set(saved) - set(current))
     if patch:
         kiosk.patch_settings(patch)
         print(f"restored        {', '.join(sorted(patch))}")
     else:
         print("restored        nothing to change; the values already match the snapshot")
+    if unknown:
+        print(f"not restorable  {', '.join(unknown)} (the device has no such setting now)")
     time.sleep(1)
     current = kiosk.settings()
-    wrong = {key: current.get(key) for key, value in snapshot.get("settings", {}).items()
-             if current.get(key) != value}
+    wrong = {key: current.get(key) for key, value in saved.items()
+             if key in current and current.get(key) != value}
     if wrong:
         raise Failure(f"values did not come back: {wrong}")
-    print(f"proven          {len(snapshot.get('settings', {}))} settings match the snapshot")
+    print(f"proven          {len(saved) - len(unknown)} settings match the snapshot")
+
+    # The silence switch is not a KS setting: restore it through Home Assistant, or say plainly that
+    # it was not restored (ADR 0003 lists it, so silence here would be a false proof).
+    switch = snapshot.get("silence_entity")
+    wanted = snapshot.get("silence")
+    if switch and wanted:
+        live = state_of_entity(kiosk, switch)
+        if live == wanted:
+            print(f"switch          {switch} already {wanted}")
+        elif ha_service("input_boolean", "turn_on" if wanted == "on" else "turn_off", switch):
+            time.sleep(1)
+            live = state_of_entity(kiosk, switch)
+            if live != wanted:
+                raise Failure(f"{switch} did not return to {wanted} (now {live})")
+            print(f"restored        {switch} = {wanted}")
+        else:
+            raise Failure(
+                f"{switch} is {live}, the snapshot wants {wanted}, and no HA_URL/HA_TOKEN is set "
+                "to restore it")
     return 0
 
 

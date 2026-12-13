@@ -31,11 +31,9 @@ public final class RouterState {
     public boolean musicKeys = true;
     public boolean musicActive;
     public boolean musicPlaying;
-    public int musicVolumeStep = 5;
 
     // ---- the kiosk's own volume ----
     public boolean ksVolumeWhenIdle = true;
-    public int ksVolumeStep = 5;
 
     // ---- voice ----
     public Set<String> voiceKeys;
@@ -53,6 +51,8 @@ public final class RouterState {
     public boolean hasKeyWebhook;
     public boolean postHaEvent;
     public boolean fireTriggers;
+    /** At least one action setting is armed, which is a route the plugin cannot see from here. */
+    public boolean tvActionsArmed;
 
     // ---- clock and guard timestamps (route() advances them) ----
     public long nowMs;

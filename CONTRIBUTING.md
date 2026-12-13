@@ -10,7 +10,8 @@ follows is the shape of a change.
    Confirm it fails for the right reason: `python3 tools/test.py`.
 3. Make it pass. Keep the routing decision in `KeyRouter`; keep the side effects in
    `BleTvRemotePlugin`.
-4. `make check` — tests, lint, manifest/asset/secret checks, build. Non-zero stops you here.
+4. `make check` — tests, the gate self-tests, lint, manifest/asset/secret/history checks, build.
+   Non-zero stops you here.
 5. Bump `version` in `kiosk-satellite-plugin.json` and add the `CHANGELOG.md` entry **in the same
    commit** as the behaviour.
 6. If the change is observable on the device, run `make device-safe` and paste the output. Anything

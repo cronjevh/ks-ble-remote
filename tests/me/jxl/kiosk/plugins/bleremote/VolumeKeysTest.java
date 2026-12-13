@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
  * The volume keys as commands on the wire: which player, which percent, which channel.
  *
  * The plugin's settings and secrets are readable by no admin command, so these payloads are the
- * only place a wrong step size or a wrong channel can be caught before anyone hears the result. The host refuses numbers, so every payload must be a String.
+ * only place a wrong step size or a wrong channel can be caught before anyone hears the result. The
+ * host refuses numbers, so every payload must be a String.
  */
 class VolumeKeysTest {
 
@@ -26,12 +27,13 @@ class VolumeKeysTest {
         f.start();
         f.musicPlaysWithoutVolume();
 
+        int readsBefore = f.nowPlayingCalls();
         f.press("VOLUME_UP");
 
+        assertEquals(readsBefore + 1, f.nowPlayingCalls(), "the press read the level before moving it");
         List<FakePluginHost.Call> sets = f.host.calls("setPlayerVolume");
         assertEquals(1, sets.size(), "one set: " + f.host.allCalls());
         assertEquals("45", sets.get(0).arg("percent"));
-        assertEquals(2, f.host.count("getNowPlaying"), "the level was read before it was moved");
     }
 
     @Test
@@ -68,7 +70,7 @@ class VolumeKeysTest {
         f.start();
 
         f.press("VOLUME_UP");
-        sleep(600);
+        sleepPastStepGap();
         f.press("VOLUME_UP");
 
         List<FakePluginHost.Call> sets = f.host.calls("setVolume");
@@ -77,7 +79,6 @@ class VolumeKeysTest {
         assertEquals("100", sets.get(0).arg("percent"));
         assertEquals("100", sets.get(1).arg("percent"), "clamped, so the second step is a no-op");
 
-        f.masterVolume = Integer.valueOf(2);
         Fixture g = new Fixture();
         g.masterVolume = Integer.valueOf(2);
         g.start();
@@ -87,29 +88,31 @@ class VolumeKeysTest {
     }
 
     @Test
-    @DisplayName("percent payloads are strings, because the host rejects numbers")
-    void percent_payloads_are_strings() {
-        Fixture f = new Fixture();
-        f.musicVolume = Integer.valueOf(50);
-        f.masterVolume = Integer.valueOf(50);
-        f.start();
+    @DisplayName("every percent payload is a string, on both channels, because the host rejects numbers")
+    void percent_payloads_are_strings_on_both_channels() {
+        Fixture music = new Fixture();
+        music.musicVolume = Integer.valueOf(50);
+        music.start();
+        music.musicPlays();
+        music.press("VOLUME_UP");
+        music.press("VOLUME_DOWN"); // throttled, but the first set is what this grades
+        assertEquals(1, music.host.calls("setPlayerVolume").size(), music.host.allCalls().toString());
+        assertTrue(music.host.calls("setPlayerVolume").get(0).args.get("percent") instanceof String,
+            "player percent: " + music.host.calls("setPlayerVolume").get(0).args);
 
-        f.musicPlays();
-        f.press("VOLUME_UP");
-        sleep(600);
-        f.press("VOLUME_DOWN");
-
-        boolean sawOne = false;
-        for (FakePluginHost.Call call : f.host.calls("setPlayerVolume")) {
-            assertTrue(call.args.get("percent") instanceof String, "player percent: " + call.args);
-            sawOne = true;
-        }
-        assertTrue(sawOne, "no setPlayerVolume was issued: " + f.host.allCalls());
+        Fixture master = new Fixture();
+        master.masterVolume = Integer.valueOf(50);
+        master.start();
+        master.press("VOLUME_DOWN");
+        assertEquals(1, master.host.calls("setVolume").size(), master.host.allCalls().toString());
+        assertTrue(master.host.calls("setVolume").get(0).args.get("percent") instanceof String,
+            "master percent: " + master.host.calls("setVolume").get(0).args);
     }
 
-    private static void sleep(long ms) {
+    /** The gap the router enforces, plus a margin, so raising the constant does not break the test. */
+    private static void sleepPastStepGap() {
         try {
-            Thread.sleep(ms);
+            Thread.sleep(KeyRouter.STEP_REPEAT_GAP_MS + 100);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
