@@ -340,8 +340,8 @@ class KeyRoutingTest {
         assertEquals("tv-bookmark", bookmark.action);
         assertEquals(RouteDecision.Kind.ACT, bookmark.kind);
 
-        // The power key is the one the people in the room presses first when something looks wrong; it must
-        // never be refused because the plugin cannot see the set.
+        // The power key is the one pressed first when something looks wrong; it must never be
+        // refused because the plugin cannot see the set.
         RouteDecision power = press(s, "TV_POWER");
         assertEquals(TV_MODE, power.channel);
         assertEquals(RouteDecision.Kind.ACT, power.kind);
