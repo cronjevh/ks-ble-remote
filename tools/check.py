@@ -285,7 +285,10 @@ def check_manifest(manifest):
     if not execute_body:
         fail("the plugin command dispatch was found", "execute(String, Map) body not located")
     else:
-        executed = set(re.findall(r'"([A-Za-z0-9_]+)"\.equals\(command\)', execute_body))
+        # Both orders a Java author writes without thinking: "x".equals(command) and command.equals("x").
+        # Reading only the first let a seventh, undeclared command sit in the dispatch and pass.
+        executed = set(re.findall(r'"([A-Za-z0-9_]+)"\s*\.equals\(\s*command\s*\)', execute_body))
+        executed |= set(re.findall(r'command\s*\.equals\(\s*"([A-Za-z0-9_]+)"\s*\)', execute_body))
         if not executed:
             fail("every plugin command is declared", "dispatch found, no command ids in it")
         elif executed - commands:
@@ -385,6 +388,23 @@ SECRET_PATTERNS = [
 # This repository is public. A device address, a hostname or a home directory in it is a fact about
 # somebody's house, not about the plugin. These shapes are mechanical enough to gate; personal names
 # and live entity ids stay a review rule, because a keyword list would only catch the last one.
+# The device's own `exportConfig` dump: what a Kiosk Satellite config file actually looks like. The
+# generic patterns missed every field of it (the hostname has no .lan suffix, the password is not an
+# env assignment, the keys are short), so `artifacts/` being gitignored was the only thing between
+# this public repository and a dump. These match the field names, and require a value long enough to
+# be a real secret rather than a placeholder or an empty string.
+CONFIG_DUMP_PATTERNS = [
+    # The dump names its fields in dotted form ("device.hostname", "remote.password"), so the key is
+    # matched by its last segment: requiring the whole literal missed the two shapes the review named.
+    ("device hostname", re.compile(
+        r'"(?:[A-Za-z0-9_]+\.)?(?:hostname|deviceName)"\s*:\s*"[A-Za-z0-9-]{6,}"')),
+    ("config secret field", re.compile(
+        r'"(?:[A-Za-z0-9_]+\.)?(?:password|adminPassword|intercomKey|intercom\.key|btProxyKey|'
+        r'btproxy\.key|apiKey|api_key|secret|psk)"\s*:\s*"[^"\s]{8,}"')),
+    # A bare "device.something" id cannot be matched without hitting real plugin keys like
+    # "device.volume", so the dump is recognised by the fields that only a dump carries.
+]
+
 LOCAL_PATTERNS = [
     ("private IPv4 address", re.compile(
         r"\b(?:10\.[0-9]{1,3}|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}\b")),
@@ -397,21 +417,26 @@ SKIP_DIRS = {"sdk", ".git", "dist", "artifacts", ".deps", "__pycache__", ".idea"
 
 
 def staged_files():
-    """Everything a commit would carry: staged paths, or every tracked file with nothing staged."""
+    """Every file a commit could carry: the whole tree, plus anything staged that is outside it.
 
-    def run(args):
-        return subprocess.run(args, cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    Scanning only the staged paths was a hole: `make check` is the gate you run before pushing, which
+    is exactly when files are staged, and an unstaged secret in README.md then went through with
+    "secret scan — 1 files". The tree walk is cheap; there is no reason to narrow it.
+    """
 
-    try:
-        staged = [line for line in run(["git", "diff", "--cached", "--name-only"]).splitlines() if line]
-        if staged:
-            return [ROOT / name for name in staged], "staged"
-    except Exception:  # noqa: BLE001 - no git, no staging: scan the tree
-        pass
-    return [
+    files = [
         path for path in ROOT.rglob("*")
         if path.is_file() and not (set(path.relative_to(ROOT).parts) & SKIP_DIRS)
-    ], "working tree"
+    ]
+    try:
+        staged = subprocess.run(
+            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+            cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\n")
+    except Exception:  # noqa: BLE001 - no git: the tree walk is all there is
+        return files, "working tree"
+    known = {path.resolve() for path in files}
+    extra = [ROOT / name for name in staged if name and (ROOT / name).resolve() not in known]
+    return files + [path for path in extra if path.is_file()], "working tree + staged"
 
 
 def scan(files, patterns, label):
@@ -447,22 +472,41 @@ def check_history():
     except Exception as error:  # noqa: BLE001 - no git: nothing to scan
         print(f"  note  history not scanned ({error})")
         return
+    # Messages too: a credential pasted into a commit body is in the history for good, and the diff
+    # scan cannot see it because no file contains it.
+    try:
+        messages = subprocess.run(
+            ["git", "log", "--all", "--format=%H%n%B%n---"], cwd=ROOT,
+            capture_output=True, text=True, check=True, timeout=180).stdout
+    except Exception:  # noqa: BLE001 - the diff scan above already ran
+        messages = ""
+    message_hits = []
+    for block in messages.split("---"):
+        commit = block.strip().split("\n", 1)[0][:12]
+        for name, pattern in SECRET_PATTERNS + CONFIG_DUMP_PATTERNS + LOCAL_PATTERNS:
+            if pattern.search(block):
+                message_hits.append(f"{commit} (message): {name}")
+                break
+
     current = ""
-    hits = []
+    hits = list(message_hits)
     for line in log.splitlines():
         if line.startswith("commit "):
             current = line.split()[1][:12]
             continue
         if line.startswith(("+++", "---", "@@", "-")):
             continue  # removals: the parent commit that added the line is scanned on its own
-        for name, pattern in LOCAL_PATTERNS:
+        # Both classes: the scan used to apply only the local-detail patterns while docs/testing.md
+        # promised secrets were checked "in the tree or in history". A committed-then-reverted token
+        # passed. The history is the copy that cannot be edited away, so it is scanned hardest.
+        for name, pattern in SECRET_PATTERNS + CONFIG_DUMP_PATTERNS + LOCAL_PATTERNS:
             if pattern.search(line):
                 hits.append(f"{current}: {name}")
                 break
     if hits:
-        fail("history carries no local addresses or home paths", "; ".join(sorted(set(hits))[:5]))
+        fail("history carries no secrets or local details", "; ".join(sorted(set(hits))[:5]))
     else:
-        ok("history carries no local addresses or home paths", "every commit scanned")
+        ok("history carries no secrets or local details", "every commit scanned")
 
 
 def main():
@@ -471,7 +515,7 @@ def main():
     check_manifest(manifest)
     check_assets(manifest)
     files, scope = staged_files()
-    scan(files, SECRET_PATTERNS, "secret scan")
+    scan(files, SECRET_PATTERNS + CONFIG_DUMP_PATTERNS, "secret scan")
     scan(files, LOCAL_PATTERNS, "no local addresses, hostnames or home paths")
     check_history()
     print()

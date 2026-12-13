@@ -4,6 +4,37 @@ Every release bumps `version` in `kiosk-satellite-plugin.json` and adds its entr
 commit**, so the manifest, the notes and the tag cannot drift apart. Earlier history is in `git log`
 and the README's release notes.
 
+## 0.3.23
+
+- **Reachability is per channel for action settings too.** The gate treated "some action setting is
+  armed" as a way to reach the TV, so an install whose only armed action was a Compass or voice
+  action passed the gate for `CHANNEL_UP` and then posted nothing, fired nothing and ran nothing —
+  the silent press the gate exists to delete, arriving through its own escape hatch. The router now
+  asks for the exact setting the channel would run, and the three channels that run no action
+  (`TV_CHANNEL`, `TV_BOOKMARK`, `TV_UNKNOWN_KEY`) never count one.
+- **`fireTriggers` is honoured on every path.** The TV paths fired their triggers with the setting
+  off while the Compass path did not. Since 0.3.21 dropped the `tvDpad*Action` settings, that switch
+  decided on its own whether a TV d-pad press had any configurable effect.
+- **`RouterState.hasTvPowerEntity` is gone.** Nothing read it; ADR 0001 says an unused field in the
+  snapshot is how a future rule reads the wrong source of truth, and it made one test's premise
+  vacuous.
+- `RouteDecision.throttled()` and `ignored()` no longer claim `muteForTurn`, which is a VOICE_START
+  property.
+- `tools/check.py` closes four holes an independent review reproduced: the history scan now applies
+  the secret patterns as well as the local ones (`docs/testing.md` claimed it already did); the scan
+  covers the whole tree even when files are staged (it used to return *only* the staged paths, which
+  is the state `make check` runs in before a push); a command dispatched as `command.equals("x")` is
+  read, not just `"x".equals(command)`; and a device `exportConfig` dump is recognised by its own
+  field shapes, where before a real dump passed both scans. Four new gate self-tests cover each.
+- Documentation caught up with the code: the manifest `description` no longer says the TV coming on
+  pauses music, the README's behaviour table describes the music state and the kiosk master volume
+  (it had no music row and still said TV-off volume goes to the Echo), `docs/PARITY.md` is dated
+  0.3.23 instead of 0.3.2, and the README leads with the current release rather than 0.3.20's
+  uninstallable one.
+- Two tests no longer depend on the wall clock: the percent-payload test dropped a second press that
+  was only throttled if the runner delivered it inside 500 ms, and the TV-on test's `elapsed < 250`
+  bound is gone (the effect being present with no wait is the claim).
+
 ## 0.3.22
 
 - **The TV coming on no longer pauses the music here; Home Assistant does it.** The plugin reports

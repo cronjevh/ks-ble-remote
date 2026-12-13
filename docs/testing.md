@@ -6,7 +6,7 @@ Three suites, one command: `make check` runs them in order and stops on the firs
 | --- | --- | --- |
 | `tools/test.py` → `tests/` (JUnit 5) | The routing decision and the commands the plugin issues | seconds, no device |
 | `tools/lint.py` | Our sources compile with `-Xlint:all -Werror`; tools are syntactically valid | seconds |
-| `tools/check.py` | The manifest agrees with the code, the asset/zip budget holds, nothing secret or local would be committed — in the tree or in history | seconds |
+| `tools/check.py` | The manifest agrees with the code, the asset/zip budget holds, nothing secret or local would be committed — secrets and local details, in the tree, in every commit and in every commit message | seconds |
 | `tools/test_gates.py` | The gates actually fail on a defect: one injected case per check, plus the untouched tree passing | ~30 s |
 | `tools/verify_device.py safe` | The live Show runs the new version and its readings are consistent | a few seconds, silent |
 | `tools/verify_device.py audible` | The sounds differ, by ear | opt-in per run |
@@ -31,7 +31,8 @@ changed, so it was the seam where our own tests belong. That dependency is gone.
 `publishTextSensor` and can answer any command from canned data, including a delay. That proves:
 
 - which command was issued, with which arguments, in which order;
-- what the plugin published as a reading, and when it said "paused" versus "requested";
+- what the plugin published as a reading, and whether it claimed an outcome or only a request
+  (the TV-on pause that motivated this moved to Home Assistant in 0.3.22);
 - that a refusal or a throttle happened instead of a silent drop.
 
 It **cannot** prove that Kiosk Satellite, Home Assistant, the TV or the speaker acts on any of it. A

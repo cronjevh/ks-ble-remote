@@ -132,6 +132,24 @@ class TvKeysTest {
     }
 
     @Test
+    @DisplayName("fireTriggers off stops the TV triggers too, and the webhook still carries the press")
+    void fire_triggers_off_stops_tv_triggers_too() {
+        Fixture f = new Fixture();
+        f.start("fireTriggers", Boolean.FALSE);
+        f.tvComesOn();
+        f.settle();
+
+        f.press("VOLUME_DOWN");
+
+        // The Compass path honoured this setting and the TV path did not, so one switch meant two
+        // things depending on where a press landed. A trigger is the user's to switch off.
+        assertTrue(f.host.triggers().isEmpty(), "no trigger with the setting off: " + f.host.triggers());
+        assertTrue(f.host.logsContaining("HA URL unknown").size() >= 1,
+            "the webhook path was still taken: " + f.host.logs());
+        assertEquals("tv-volume-down", f.sensor("last_action"));
+    }
+
+    @Test
     @DisplayName("a press with no route to the TV reaches nothing and says so in the log")
     void a_press_with_no_route_reaches_nothing() {
         Fixture f = new Fixture();

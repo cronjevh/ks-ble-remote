@@ -39,7 +39,6 @@ class KeyRoutingTest {
     private static RouterState state() {
         RouterState s = new RouterState();
         s.nowMs = 1_000_000L;
-        s.hasTvPowerEntity = true;
         s.hasKeyWebhook = true;
         s.hasVolumeWebhook = true;
         s.voiceKeys = KeyRouter.parseKeys("SEARCH,VOICE_ASSIST,ASSIST");
@@ -52,6 +51,36 @@ class KeyRoutingTest {
 
     private static RouteDecision repeat(RouterState state, String key) {
         return KeyRouter.route(KeyEvent.down(key, -1, -1, true), state);
+    }
+
+    @Test
+    @DisplayName("an armed Compass or voice action is not a way to reach the TV")
+    void only_the_channels_own_action_counts_as_a_route() {
+        RouterState s = state();
+        s.tvOn = true;
+        // No webhook, no event, no trigger: only action settings are left.
+        s.hasKeyWebhook = false;
+        s.hasVolumeWebhook = false;
+        s.postHaEvent = false;
+        s.fireTriggers = false;
+        s.armedActions = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "dpadUpAction", "voiceAction", "voiceStopAction", "intercomHangupAction"));
+
+        assertEquals(RouteDecision.Kind.REFUSED, press(s, "CHANNEL_UP").kind,
+            "a Compass action does not carry a channel press to the set");
+        assertEquals(RouteDecision.Kind.REFUSED, press(s, "DPAD_CENTER").kind,
+            "a voice action does not carry OK to the set");
+
+        s.armedActions = new java.util.HashSet<String>(java.util.Collections.singletonList("tvOkAction"));
+        assertEquals(RouteDecision.Kind.ACT, press(s, "DPAD_CENTER").kind,
+            "the channel's own action setting does open it");
+        assertEquals(RouteDecision.Kind.REFUSED, press(s, "CHANNEL_UP").kind,
+            "TV_CHANNEL runs no action, so an action can never be its route");
+
+        s.armedActions = new java.util.HashSet<String>(java.util.Collections.singletonList("tvVolumeUpAction"));
+        assertEquals(RouteDecision.Kind.ACT, press(s, "VOLUME_UP").kind);
+        assertEquals(RouteDecision.Kind.REFUSED, press(s, "VOLUME_DOWN").kind,
+            "the action is per direction, so the other way is still unreachable");
     }
 
     // ---- volume -----------------------------------------------------------
@@ -334,7 +363,6 @@ class KeyRoutingTest {
     void a_key_that_cannot_know_the_state_still_posts() {
         RouterState s = state();
         s.tvOn = false;
-        s.hasTvPowerEntity = false;
 
         RouteDecision bookmark = press(s, "BOOKMARK");
         assertEquals("tv-bookmark", bookmark.action);
@@ -358,7 +386,7 @@ class KeyRoutingTest {
         s.hasVolumeWebhook = false;
         s.postHaEvent = false;
         s.fireTriggers = false;
-        s.tvActionsArmed = false;
+        s.armedActions = java.util.Collections.<String>emptySet();
 
         RouteDecision d = press(s, "VOLUME_UP");
 
@@ -376,7 +404,7 @@ class KeyRoutingTest {
         s.hasVolumeWebhook = true;
         s.postHaEvent = false;
         s.fireTriggers = false;
-        s.tvActionsArmed = false;
+        s.armedActions = java.util.Collections.<String>emptySet();
 
         assertEquals(RouteDecision.Kind.ACT, press(s, "VOLUME_UP").kind, "volume has its own path");
         assertEquals(RouteDecision.Kind.REFUSED, press(s, "DPAD_CENTER").kind, "OK does not");
@@ -391,7 +419,11 @@ class KeyRoutingTest {
         s.hasVolumeWebhook = false;
         s.postHaEvent = false;
         s.fireTriggers = false;
-        s.tvActionsArmed = true;
+        // Only the actions this press would actually run count: a Compass or voice action is not a
+        // way to reach the TV, which is exactly what the old single boolean got wrong.
+        s.armedActions = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "tvVolumeUpAction", "tvVolumeDownAction", "tvMuteAction", "tvOkAction",
+            "tvPrevChannelAction", "tvModeAction"));
 
         assertEquals(RouteDecision.Kind.ACT, press(s, "VOLUME_UP").kind);
         assertEquals(RouteDecision.Kind.ACT, press(s, "DPAD_CENTER").kind);

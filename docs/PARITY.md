@@ -1,4 +1,4 @@
-# VACA parity (plugin 0.3.2)
+# VACA parity (plugin 0.3.23)
 
 Generic key-routing table for `ble-tv-remote` on stock Kiosk Satellite. No APK change.
 Webhook IDs are **never** shipped in source or ZIP — configure as plugin secrets or automate on
@@ -8,7 +8,7 @@ HA event `vaca_tv_remote`.
 
 | Key | TV on (VACA) | TV off (VACA) | Webhook / call |
 | --- | --- | --- | --- |
-| `VOLUME_UP` / `VOLUME_DOWN` | Volume webhook `{direction}`; 250 ms throttle | Echo stream volume | `POST /api/webhook/{TV_VOL}` |
+| `VOLUME_UP` / `VOLUME_DOWN` | Volume webhook `{direction}`; 250 ms throttle | Kiosk master volume (`ksVolumeWhenIdle`); the Echo only when that is off | `POST /api/webhook/{TV_VOL}` |
 | `VOLUME_MUTE` / `MUTE` / `UNKNOWN` scan 145 | Key webhook `{type:mute}`; 3 s guard | Echo mute | `POST /api/webhook/{TV_KEY}` |
 | `CHANNEL_UP` / `CHANNEL_DOWN` | `{type:channel,direction}` | Pass | key webhook |
 | `DPAD_*` | `{type:dpad,direction}` | Pass | key webhook |
@@ -21,11 +21,11 @@ HA event `vaca_tv_remote`.
 | Voice turn + silence switch on | Mute via turn webhook then unmute | — | `POST /api/webhook/{TV_TURN}` |
 | TV-off d-pad | — | View Assist `history.pushState` ring (house APK) | WebView JS (not in plugin SDK) |
 
-## Plugin implementation (0.3.6 / from 0.3.2)
+## Plugin implementation (0.3.23)
 
 | Key | TV on (plugin) | TV off (plugin) | Exact call | Gating |
 | --- | --- | --- | --- | --- |
-| Volume ± | `tv-volume-up/down` | `echo-volume` | Volume webhook `{direction}` **or** event `vaca_tv_remote` | TV on + `tvOnRouting`; **200 ms** hold |
+| Volume ± | `tv-volume-up/down` | `ks-volume-up/down` (music playing: `music-volume-*`) | Volume webhook `{direction}` **or** event `vaca_tv_remote` | TV on + `tvOnRouting`; **200 ms** hold |
 | Mute | `tv-mute` | `echo-mute` | Key webhook `{type:mute}` **or** event; 3 s guard | TV on |
 | Channel ± | `tv-channel-*` | `pass-channel` | `{type:channel,direction}` **or** event | TV on |
 | D-pad | `tv-nav-*` if active app matches `tvNavApps` (IR via `script.tv_assist_send`); else `tv-dpad-*` | Compass `fireTrigger` / `runAction` | IR arrows **or** `{type:dpad,direction}` | TV on + `activeAppEntity` / else picker |
