@@ -27,14 +27,14 @@ follows is the shape of a change.
 - [ ] Room state restored: volume, playback, screen, switches — re-read, not assumed.
 - [ ] Version bumped in the manifest and a `CHANGELOG.md` entry added in the same commit.
 - [ ] `tools/check.py` green: manifest ↔ code, assets, zip size, secret scan.
-- [ ] Docs updated: `docs/` here, plus `the install's own notes`
-      (`ks-ble-music-routing.md`) and the the maintainer's notes when the workflow
-      changes.
+- [ ] Docs updated where behaviour or workflow changed: `docs/` here (plus `CHANGELOG.md`).
 
 ## What not to do
 
 - Do not rewrite the plugin to make a test easier. Extract, do not restructure.
 - Do not commit `artifacts/`, a `dist/` zip, or anything with a webhook id, token or password in it.
-- Do not install the plugin on the target Show to "see if it works" without saying so first: the
+- Do not install the plugin on a live device to "see if it works" without saying so first: the
   install restarts the app and stops playback.
+- Do not put a device address, hostname, live entity id, personal name or home path in the repo. It
+  is public; `tools/check.py` fails on private IPs and home directories.
 - Do not merge with a red or missing gate.

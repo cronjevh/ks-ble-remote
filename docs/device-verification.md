@@ -1,13 +1,13 @@
 # Device verification
 
-The target Show is in a room where people live. This is the checklist a change must satisfy before
-it is called done, ordered **cheapest and least intrusive first**. Stop at the first step that
+The device is in a room where people live. This is the checklist a change must satisfy before it is
+called done, ordered **cheapest and least intrusive first**. Stop at the first step that
 answers the question; do not jump to the expensive ones because they feel more like proof.
 
 ## 0. Before anything
 
-- `python3 tools/verify_device.py preflight` — device reachable, installed version, `running`,
-  `error`, and the restorable state written to `artifacts/device-snapshot-<stamp>.json`
+- `python3 tools/verify_device.py --host http://<show-ip>:2324 preflight` — device reachable,
+  installed version, `running`, `error`, and the restorable state written to `artifacts/device-snapshot-<stamp>.json`
   (media volume, master volume, TV power, silence switch).
 - Ask the room if the next step makes a sound, stops playback or changes the screen. A text request
   is not exempt: an audible test is a decision the occupant makes, per run.
@@ -65,8 +65,8 @@ python3 tools/verify_device.py audible --confirm-audible
 ```
 
 Three sounds, one at a time: the accepted tick (short), the refused thud (low, double), the thinking
-cue (soft two-tone fall). They must be tellable apart; if the people in the room cannot tell them apart, the
-feature has failed even though every reading is green.
+cue (soft two-tone fall). They must be tellable apart; if the people in the room cannot tell them
+apart, the feature has failed even though every reading is green.
 
 ## Finishing
 
@@ -82,5 +82,5 @@ feature has failed even though every reading is green.
 - A plugin install restarts Kiosk Satellite — wake word gone, playback stopped. One install per
   change batch.
 - A 200 from an admin command proves acceptance, not effect. Read the state back.
-- The people in the room presses the remote while you test: a stray `tv-mode` or `music-pause` line in the
+- Someone else presses the remote while you test: a stray `tv-mode` or `music-pause` line in the
   window is them, not the code.

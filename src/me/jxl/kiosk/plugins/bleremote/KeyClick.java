@@ -24,7 +24,7 @@ import me.jxl.kiosk.plugins.PluginHost;
  *
  * Why not the plugin API: the host has no sound call, and its command allowlist refuses playChime and
  * playSound ("Command is not available through this plugin session"). Publishing a player to reach
- * openAudio would make the plugin the Now Playing pick and stop the listener's music, which a key
+ * openAudio would make the plugin the Now Playing pick and stop whatever music is playing, which a key
  * press must never do.
  *
  * A plugin runs inside Kiosk Satellite's own process, so Android's audio is reachable: the Context

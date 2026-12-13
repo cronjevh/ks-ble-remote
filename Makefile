@@ -5,9 +5,9 @@
 # Every target stops the run at its first failure, and `make check` exits non-zero. That exit code is
 # what the pull-request checklist and CI both key off; nothing here is best-effort.
 #
-# Device targets read the target Show over its remote admin API. They are read-only by default,
-# because the people in the room is in the room: `device-audible` is the only one that makes a sound and it
-# asks for an explicit flag.
+# Device targets read a Kiosk Satellite over its remote admin API (host from the command line: they
+# are read-only by default, because people are in the room). `device-audible` is the only one that
+# makes a sound and it asks for an explicit flag.
 
 PYTHON ?= python3
 ANDROID_PLATFORM ?= 35

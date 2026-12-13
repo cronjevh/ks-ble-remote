@@ -13,8 +13,7 @@ import org.junit.jupiter.api.Test;
  * The volume keys as commands on the wire: which player, which percent, which channel.
  *
  * The plugin's settings and secrets are readable by no admin command, so these payloads are the
- * only place a wrong step size or a wrong channel can be caught before the people in the room hears the
- * result. The host refuses numbers, so every payload must be a String.
+ * only place a wrong step size or a wrong channel can be caught before anyone hears the result. The host refuses numbers, so every payload must be a String.
  */
 class VolumeKeysTest {
 

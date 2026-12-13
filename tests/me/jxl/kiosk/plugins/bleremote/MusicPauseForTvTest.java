@@ -10,8 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * "The TV coming on stops the music" — the requirement whose silent half-failure the people in the room
- * found: the set was on and the music was still playing under it.
+ * "The TV coming on stops the music" — the requirement whose silent half-failure was found in use:
+ * the set was on and the music was still playing under it.
  *
  * The effect is graded through the fake host: the plugin must <em>ask</em> for the pause, then
  * <em>read the player back</em>, and only then say "paused". A host that keeps saying "playing"

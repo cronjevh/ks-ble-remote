@@ -5,11 +5,11 @@ Status: accepted
 
 ## Context
 
-The device under test is a kitchen/target Echo Show with a family around it. Every earlier
+The device under test is a wall-mounted Echo Show in a shared room. Every earlier
 verification strategy had the same flaw: it changed something and relied on somebody remembering to
 change it back.
 
-- A volume hold was proved by holding the key. It left the media fader at 0, and the people in the room found
+- A volume hold was proved by holding the key. It left the media fader at 0, and what was found was
   silence rather than a test result.
 - A pause was "proved" by sampling the player once. Music Assistant reported `playing` 2.4 s after a
   pause had landed, so one window published "pause FAILED" for a working pause — a new bug in place of
@@ -37,7 +37,7 @@ entity/state reads → `dumpsys audio` → by ear last.
 
 ## Consequences
 
-- Proving a change no longer costs the people in the room its music, and a test cannot leave the room silent.
+- Proving a change no longer costs anyone their music, and a test cannot leave the room silent.
 - A confirmation window is sized to the slowest hop in the path, and a slow confirmation is published
   as its own state (`requested`, `paused`, `STILL PLAYING`) instead of being read as failure.
 - Anything that must be exact is driven by the plugin's own command (`testTurnMute`,

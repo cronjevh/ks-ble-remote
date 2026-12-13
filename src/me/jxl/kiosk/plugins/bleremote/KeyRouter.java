@@ -17,7 +17,7 @@ import java.util.Set;
  * <ol>
  *   <li>A percent-of-fader ramp is not an IR increment. TV volume steps are one IR key each; the
  *       music and kiosk steps write whole percent of a setting, so reusing the IR gap (5% every
- *       200 ms = 25%/s) took the media level 82 -> 0 in one three-second hold. Hence
+ *       200 ms = 25%/s) took the media level to zero in one three-second hold. Hence
  *       {@link #STEP_REPEAT_GAP_MS}, applied to <em>every</em> press rather than only to events
  *       carrying {@code repeat > 0} — a fast double tap ramps just as fast as a hold.</li>
  *   <li>Provider state propagates with latency. A press right after "TV on" still reads the old

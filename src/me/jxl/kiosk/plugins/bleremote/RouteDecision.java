@@ -6,7 +6,7 @@ package me.jxl.kiosk.plugins.bleremote;
  * without re-deciding anything.
  *
  * The {@link Kind} is what the press sounds like, and the three answers stay apart because the
- * people in the room relies on them: {@code ACT}/{@code PASS} tick, {@code REFUSED} thuds, and
+ * viewer relies on them: {@code ACT}/{@code PASS} tick, {@code REFUSED} thuds, and
  * {@code THROTTLED}/{@code IGNORED} stay silent (a hold must not rattle, and a repeat carries no
  * new instruction).
  *

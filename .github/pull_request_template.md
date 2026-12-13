@@ -26,9 +26,9 @@ says why it could not be done. "Should work" is not an answer.
       commit as the behaviour.
 - [ ] **Manifest ↔ code cross-check green** (`tools/check.py`): readings, `runAction` settings,
       trigger ids, commands, secret defaults.
-- [ ] **Docs updated** where behaviour or workflow changed: `docs/` here, the OKF concept
-      `the install's own notes`, and the
-      the maintainer's notes.
+- [ ] **Docs updated** where behaviour or workflow changed: `docs/` here and `CHANGELOG.md`.
+- [ ] **Nothing local in the diff**: no device address, hostname, live entity id, personal name or
+      home directory path. This repository is public.
 
 ## Failing-before / passing-after
 

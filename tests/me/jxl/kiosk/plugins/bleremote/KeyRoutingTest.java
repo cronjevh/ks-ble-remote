@@ -189,7 +189,7 @@ class KeyRoutingTest {
     // ---- the hold ---------------------------------------------------------
 
     @Test
-    @DisplayName("a 3 s hold on volume moves the fader at most one step per 500 ms (the 82 -> 0 ramp)")
+    @DisplayName("a 3 s hold on volume moves the fader at most one step per 500 ms (the run-to-zero ramp)")
     void a_hold_ramps_the_fader_at_most_one_step_per_gap() {
         RouterState s = state();
         s.tvOn = true;
@@ -262,7 +262,7 @@ class KeyRoutingTest {
 
         assertEquals(RouteDecision.Kind.REFUSED, d.kind);
         assertTrue(d.reason.indexOf("no webhook") >= 0, d.reason);
-        assertTrue(d.rejected(), "a refused press thuds, so the people in the room knows it arrived");
+        assertTrue(d.rejected(), "a refused press thuds, so the viewer knows it arrived");
     }
 
     @Test

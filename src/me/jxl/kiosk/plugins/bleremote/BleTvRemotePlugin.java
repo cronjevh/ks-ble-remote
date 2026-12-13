@@ -373,7 +373,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (decision.accepted()) clickKey(false);
         else if (decision.rejected()) rejectKey(false);
         // A hold repeat or a rate-limited press gets no reading churn and no log line: the log is
-        // read during a people in the room complaint, and a rattle of repeat lines hides the one press that
+        // read when something is reported broken, and a rattle of repeat lines hides the one press that
         // did something.
         publishReadings(!decision.quiet() && !repeat);
         if (!decision.quiet()) {
@@ -1070,7 +1070,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                     int code = conn.getResponseCode();
                     if (code < 200 || code >= 300) {
                         // A drifted webhook id answers 404 and used to look exactly like success:
-                        // the press was swallowed upstream and the people in the room saw nothing happen.
+                        // the press was swallowed upstream and the viewer saw nothing happen.
                         if (host != null) host.log("webhook " + code + " for " + label);
                     }
                 } catch (Exception e) {

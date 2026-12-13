@@ -4,7 +4,7 @@
 These are the checks that would have caught 0.3.4 — a plugin that fired a trigger its manifest did
 not declare, which made Kiosk Satellite fail the whole session ("Unknown plugin trigger") before the
 voice key could start a turn. The manifest is the contract the host validates, so a mismatch between
-it and the Java is a build error here, not a discovery on the target Show.
+it and the Java is a build error here, not a discovery on a live device.
 
 Exit status is non-zero on any failure. Nothing in here needs a device, a network or Android.
 """
@@ -258,7 +258,7 @@ def check_assets(manifest):
 
 SECRET_PATTERNS = [
     ("bearer token", re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]{20,}")),
-    ("ks admin password assigned", re.compile(r"KIOSK_ADMIN_PASS\s*[:=]\s*[\"'][^\"'\s]{6,}")),
+    ("admin password assigned", re.compile(r"[A-Z0-9_]*_PASS\s*[:=]\s*[\"'][^\"'\s]{6,}")),
     ("home assistant token", re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}")),
     ("webhook id literal", re.compile(r"[\"']webhook_id[\"']\s*:\s*[\"'][A-Za-z0-9_-]{16,}[\"']")),
     ("long base64 blob", re.compile(r"[A-Za-z0-9+/]{1024,}={0,2}")),
@@ -306,12 +306,51 @@ def check_secrets():
         ok("secret scan", f"{len(files)} files ({scope})")
 
 
+# This repository is public. A device address, a hostname or a home directory in it is a fact about
+# somebody's house, not about the plugin — the admin host is a flag, and an example entity is
+# sensor.example_tv_active_app. These two shapes are mechanical enough to gate; "no personal names or
+# live entity ids" stays a review rule because a keyword list would only ever catch the last one.
+LOCAL_PATTERNS = [
+    ("private IPv4 address", re.compile(
+        r"\b(?:10\.[0-9]{1,3}|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}\b")),
+    ("home directory path", re.compile(
+        r"(?:/home/[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|[A-Za-z]:\\\\[Uu]sers\\\\[A-Za-z0-9._-]+)")),
+]
+
+UPSTREAM = ("tools/community_plugins.py", "tools/test_community_plugins.py", "tools/test_android_sdk.py",
+            "tools/test_plugin_manifest.py", "tools/test_plugin_assets.py", "tools/android_sdk.py",
+            "tools/plugin_assets.py", "tools/plugin_manifest.py")
+
+
+def check_local_environment():
+    files, scope = staged_files()
+    hits = []
+    for path in files:
+        relative = path.relative_to(ROOT).as_posix()
+        if relative in UPSTREAM or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for label, pattern in LOCAL_PATTERNS:
+            match = pattern.search(text)
+            if match:
+                line = text[:match.start()].count("\n") + 1
+                hits.append(f"{relative}:{line}: {label}")
+    if hits:
+        fail("no local addresses or home paths", "; ".join(sorted(set(hits))))
+    else:
+        ok("no local addresses or home paths", f"{len(files)} files ({scope})")
+
+
 def main():
     print("static checks")
     manifest = load_manifest()
     check_manifest(manifest)
     check_assets(manifest)
     check_secrets()
+    check_local_environment()
     print()
     if failures:
         print(f"FAILED {len(failures)} of {checks} checks")

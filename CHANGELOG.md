@@ -27,7 +27,7 @@ and the README's release notes.
 ## 0.3.17
 
 - A hold on the volume key no longer runs the music to zero: music and kiosk steps are held to one
-  per 500 ms, where they were 5% every 200 ms (three seconds took the fader 82 → 0). TV volume keeps
+  per 500 ms, where they were 5% every 200 ms (three seconds took the fader to zero). TV volume keeps
   its own faster ramp.
 - D-pad OK pauses playing music, keeps the **TV's** OK while the set is on, and resumes paused music
   with the TV off. The "paused for the TV" latch that made paused music unreachable from the remote

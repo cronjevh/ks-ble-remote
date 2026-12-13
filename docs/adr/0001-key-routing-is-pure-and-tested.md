@@ -7,10 +7,10 @@ Status: accepted
 
 Every routing decision in 0.3.1–0.3.19 lived inside one 1 875-line `BleTvRemotePlugin`, interleaved
 with webhook posts, `executeCommand` calls, sound playback and the clock. Nothing could be checked
-without pressing the remote in a room with a people in the room in it, and three regressions reached that
-people in the room before anyone noticed:
+without pressing the remote in a room with people in it, and three regressions reached users before
+anyone noticed:
 
-- a volume hold took the media fader 82 → 0 in one three-second press;
+- a volume hold took the media fader to zero in one three-second press;
 - the TV came on and the music kept playing under it;
 - a "paused it for the TV" latch also took OK and the volume keys, so the paused music could not be
   resumed from the only interface in the room.

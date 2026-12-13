@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """On-device verification through Kiosk Satellite's remote admin API.
 
-**The people in the room is in the room.** `safe` is the default and stays silent: it reads, it asks the
+**People are in the room.** `safe` is the default and stays silent: it reads, it asks the
 turn-silence scripts to run their own guards with the set off, and it prints what it found.
 `audible` makes the Show speak, click or stop the music, so it refuses to run without
 `--confirm-audible`, prints exactly what will be heard and for how long first, and is a decision the
@@ -11,8 +11,9 @@ Order of evidence, cheapest and least intrusive first:
 
     readings -> plugin log lines -> entity/state reads -> audio dump -> by ear last
 
-The password comes from `KIOSK_ADMIN_PASS`. It is never printed, never logged and never
-written to the snapshot file.
+The admin address comes from `--host` or `KIOSK_ADMIN_URL`, and the password from `KIOSK_ADMIN_PASS`:
+this repository is public, so neither an address nor a credential is baked into the code. The password
+is never printed, never logged and never written to the snapshot file.
 
 Subcommands
     preflight          reachable, installed version, running, error, restorable state -> snapshot
@@ -36,6 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "ble-tv-remote"
+HOST_ENV = "KIOSK_ADMIN_URL"
 PASSWORD_ENV = "KIOSK_ADMIN_PASS"
 HA_URL_ENV = "HA_URL"
 HA_TOKEN_ENV = "HA_TOKEN"
@@ -403,7 +405,11 @@ def cmd_audible(kiosk, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--host", default=os.environ.get("KIOSK_ADMIN_URL"))
+    parser.add_argument(
+        "--host",
+        default=os.environ.get(HOST_ENV),
+        help=f"admin API base URL, such as http://<show-ip>:2324 (or {HOST_ENV})",
+    )
     parser.add_argument("--snapshot", help="snapshot path (preflight writes it, restore reads it)")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -418,6 +424,8 @@ def main(argv=None):
     audible.add_argument("--confirm-audible", action="store_true")
 
     args = parser.parse_args(argv)
+    if not args.host:
+        parser.error(f"no device address: pass --host or set {HOST_ENV}")
     try:
         kiosk = Kiosk(args.host)
         handler = {

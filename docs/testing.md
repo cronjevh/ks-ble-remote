@@ -41,12 +41,12 @@ in the room or in Home Assistant has to be graded on the device — `docs/device
 
 Tests are named after the incident or the requirement, never after the method they call. The test
 that guards the hold ramp is called `a_hold_ramps_the_fader_at_most_one_step_per_gap` because the
-incident was a hold that took the fader 82 → 0; six months later the name is the only thing that
+incident was a hold that took the fader to zero; six months later the name is the only thing that
 explains why the constant exists.
 
 ## The one harness fact that invalidates everything else
 
-`adb shell input keyevent` on this Echo Show emits key-code **and** scan-code variants of one press,
+`adb shell input keyevent` on this class of device emits key-code **and** scan-code variants of one press,
 then further repeats seconds apart. A single `adb` press is not a single key event: one
 `input keyevent 25` stepped the volume six times (−30%). Read the plugin log's `(N presses)` counter
 to see what actually arrived, and where one action must be exact, use the plugin's own command

@@ -1,8 +1,8 @@
 # AGENTS.md — the contract for this repository
 
-This is a Kiosk Satellite plugin for one target Echo Show in a house with people in it. Every rule
-below is here because the last version without it shipped three regressions that the people in the room found
-before we did: music that ramped 82 → 0 during a normal volume hold, music still playing under a TV
+This is a Kiosk Satellite plugin for an Echo Show that people live with, in a room they are in. Every
+rule below is here because an earlier version without it shipped three regressions that were found in
+use before we found them: music that ramped to zero during a normal volume hold, music still playing under a TV
 that had come on, and paused music that the remote could no longer resume.
 
 Read this before changing a line. If a rule blocks you, say so in the pull request; do not work
@@ -53,11 +53,11 @@ python3 tools/verify_device.py audible --confirm-audible          # the sounds: 
 
 1. **No behaviour change without a test that fails before it and passes after.** Proven by
    `tools/test.py`; paste the two outputs in the PR. *Earned by:* every 0.3.x release up to 0.3.19
-   shipped with zero tests, and three regressions reached the people in the room.
+   shipped with zero tests, and three regressions reached the room.
 2. **No audible or screen-changing device test without asking the occupant first, and no test may
    leave the room in a different state.** Restore volume, playback, screen and switches in the same
-   run, then re-read to prove it. *Earned by:* a volume hold left the media fader at 0; the people in the room
-   found silence instead of a test result.
+   run, then re-read to prove it. *Earned by:* a volume hold left the media fader at 0, and the silence was
+   found instead of a test result.
 3. **One plugin install per change batch.** Installing restarts Kiosk Satellite: the wake word drops,
    playback stops and every plugin session restarts. Batch your changes; do not install per tweak.
 4. **A reading must never claim success it has not confirmed.** Publish *requested* and *confirmed*
@@ -70,9 +70,9 @@ python3 tools/verify_device.py audible --confirm-audible          # the sounds: 
 6. **Every claim in a PR or commit is labelled proven (command + output) or inferred.** No
    exceptions, including "it should work". *Earned by:* a commit message that asserted the old build
    still worked, which nobody had run.
-7. **Secrets never enter the repo, the OKF bundle, logs or chat.** Name the variable
-   (`KIOSK_ADMIN_PASS`), never the value. `artifacts/` holds `exportConfig` dumps with
-   every secret in them and stays gitignored. `tools/check.py` scans what a commit would carry.
+7. **Secrets never enter the repo, logs or chat.** Name the environment variable
+   (`KIOSK_ADMIN_PASS`), never the value. `artifacts/` holds `exportConfig` dumps with every secret
+   in them and stays gitignored. `tools/check.py` scans what a commit would carry.
 8. **A manifest change is a contract change.** Every reading you publish, every `runAction` setting,
    every trigger id you fire and every command you dispatch must be declared, or the host refuses
    the session. *Earned by:* 0.3.4 fired an undeclared trigger and Kiosk Satellite failed the whole
@@ -84,7 +84,7 @@ python3 tools/verify_device.py audible --confirm-audible          # the sounds: 
 
 1. **A percent-of-fader ramp is not an IR increment.** A TV volume hold sends one small IR increment
    per repeat; a music or kiosk step writes whole percent of a setting. Reusing the IR gap took the
-   media level 82 → 0 inside one three-second hold. Rate-limit every press
+   media level to zero inside one three-second hold. Rate-limit every press
    (`STEP_REPEAT_GAP_MS`), not only events that carry `repeat > 0` — a fast double tap ramps just as
    fast as a hold.
 2. **Provider state propagates with latency.** A press right after "TV on" still reads the previous
@@ -97,8 +97,14 @@ python3 tools/verify_device.py audible --confirm-audible          # the sounds: 
 
 ## Working on the device
 
-- The Show is at `<show-ip>`; the admin API is `http://<show-ip>:2324`, password from
-  `KIOSK_ADMIN_PASS`. Log in per batch; tokens go stale.
+This repository is **public**. No device address, hostname, entity id from a live install, personal
+name or home directory path goes in it — not in code, docs, commit messages or a pull request. The
+admin host is a flag, the password is an environment variable, and an example entity is
+`sensor.example_tv_active_app`, not somebody's real one.
+
+- The admin API is `http://<show-ip>:2324`; the address is configuration, never a default in the
+  code (`--host` or `KIOSK_ADMIN_URL`). The password comes from `KIOSK_ADMIN_PASS`. Log in per batch;
+  tokens go stale.
 - `tools/verify_device.py` is the only sanctioned path. `safe` (silent) is the default; `audible` is
   opt-in per run and refuses without `--confirm-audible`.
 - Grade from cheapest to most intrusive: readings → log lines → entity/state reads → `dumpsys audio`

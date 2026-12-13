@@ -34,7 +34,7 @@ A hold on the volume key no longer runs the music to zero, and a TV-on pause no 
 the music.
 
 - Music and kiosk volume steps are held to one per 500 ms (they were 5% every 200 ms — a
-  three-second hold took the fader 82 → 0). TV volume keeps its own faster ramp.
+  three-second hold took the fader to zero). TV volume keeps its own faster ramp.
 - D-pad OK pauses playing music, keeps the **TV's** OK while the set is on, and resumes paused
   music when the TV is off. The "paused for the TV" latch that made paused music unreachable
   from the remote is gone.
