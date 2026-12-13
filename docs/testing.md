@@ -6,8 +6,7 @@ Three suites, one command: `make check` runs them in order and stops on the firs
 | --- | --- | --- |
 | `tools/test.py` → `tests/` (JUnit 5) | The routing decision and the commands the plugin issues | seconds, no device |
 | `tools/lint.py` | Our sources compile with `-Xlint:all -Werror`; tools are syntactically valid | seconds |
-| `tools/check.py` | The manifest agrees with the code, the asset/zip budget holds, nothing secret or local would be committed — secrets and local details, in the tree and in
-every commit | seconds |
+| `tools/check.py` | The manifest agrees with the code, the asset/zip budget holds, nothing secret or local would be committed — secrets and local details, in the tree, in every commit and in every commit message | seconds |
 | `tools/test_gates.py` | The gates actually fail on a defect: one injected case per check, plus the untouched tree passing | ~30 s |
 | `tools/verify_device.py safe` | The live Show runs the new version and its readings are consistent | a few seconds, silent |
 | `tools/verify_device.py audible` | The sounds differ, by ear | opt-in per run |

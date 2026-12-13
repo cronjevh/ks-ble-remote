@@ -285,7 +285,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             tvPowerState = next;
             // Deliberately nothing else. The TV coming on is reported here and acted on in Home
             // Assistant (automation.tv_on_pause_the_music), because what to do about a set that
-            // just came on is a device decision: this plugin only observes it. Until 0.3.21 the
+            // just came on is a device decision: this plugin only observes it. Until 0.3.22 the
             // plugin paused the music itself, which made every install inherit its idea of
             // "music" and its retry ladder.
             if (!wasOn && wasOff && tvIsOn()) {
