@@ -30,6 +30,12 @@ def platform_jar():
     sdk_root = Path(
         os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", str(Path.home() / "android-sdk")))
     )
+    requested = os.environ.get("ANDROID_PLATFORM")
+    if requested:
+        jar = sdk_root / "platforms" / f"android-{requested}" / "android.jar"
+        if not jar.is_file():
+            raise SystemExit(f"Install Android platform android-{requested} (ANDROID_PLATFORM) before linting.")
+        return jar
     try:
         platforms = sdk_root / "platforms"
         candidates = sorted(
@@ -74,7 +80,10 @@ def main():
 
         if not run(
             "javac plugin (-Xlint:all -Werror)",
-            [java_tool("javac"), "--release", "8", "-Xlint:all", "-Werror",
+            # -Xlint:-options: JDK 21 warns that -source/-target 8 is obsolete. That is our
+            # toolchain choice for Android, not a defect in the sources, and -Werror would turn it
+            # into a failure on CI while a JDK 17 machine passes. Everything else stays fatal.
+            [java_tool("javac"), "--release", "8", "-Xlint:all", "-Xlint:-options", "-Werror",
              "-cp", os.pathsep.join([str(sdk_classes), platform]),
              "-d", str(plugin_classes), *map(str, sorted(PLUGIN_SRC.rglob("*.java")))],
         ):

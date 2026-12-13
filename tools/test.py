@@ -76,8 +76,9 @@ def main():
             "ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", str(Path.home() / "android-sdk"))
         )
     )
+    requested = os.environ.get("ANDROID_PLATFORM")
     try:
-        platform = str(android_platform(sdk_root))
+        platform = str(android_platform(sdk_root, requested))
     except ValueError as error:
         raise SystemExit(str(error)) from error
 

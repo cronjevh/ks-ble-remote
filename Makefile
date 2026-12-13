@@ -13,6 +13,7 @@ PYTHON ?= python3
 ANDROID_PLATFORM ?= 35
 ANDROID_HOME ?= $(HOME)/Android/Sdk
 export ANDROID_HOME
+export ANDROID_PLATFORM
 
 .PHONY: check test lint verify build device-preflight device-readings device-safe device-audible clean-deps
 
