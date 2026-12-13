@@ -3,10 +3,17 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.19 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.20 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
 
+
+## 0.3.20
+
+The four TV d-pad action slots are declared in the manifest. A TV-on d-pad press always ran
+`tvDpad*Action`, but the manifest never declared those settings, so each press logged
+"Unknown action setting" and no action could be saved into them. Caught by the new
+`tools/check.py` cross-check.
 
 ## 0.3.19
 
