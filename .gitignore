@@ -1,4 +1,7 @@
 dist/
+# Kiosk Satellite exportConfig dumps: every setting and secret on the device
+# (admin password, webhook ids). Local backup only — never committed.
+artifacts/
 *.class
 *.jar
 !sdk/**
