@@ -17,11 +17,15 @@ import me.jxl.kiosk.plugins.PluginHost;
 /**
  * TV BLE remote (HID 0x1d5a:0xc580 class) for stock Kiosk Satellite.
  *
- * Mirrors VACA {@code TvVolumeRouter} / {@code MainActivity.dispatchKeyEvent}:
+ * Mirrors VACA {@code TvVolumeRouter} / {@code MainActivity.dispatchKeyEvent}, and adds the
+ * Sendspin player to the same routing:
  * <ul>
- *   <li>SEARCH → ks://voice (always)</li>
- *   <li>TV on → volume/key webhooks (and HA fire_event + triggers)</li>
- *   <li>TV off → Compass absolute jumps for d-pad; Echo volume/mute fall through</li>
+ *   <li>SEARCH → ks://voice, or ks://voice/stop while a turn is running; the TV is muted for the
+ *       turn through the Home Assistant turn-silence script (webhook as fallback)</li>
+ *   <li>Music playing → volume keys step the music, D-pad left/right skip, OK pauses and resumes</li>
+ *   <li>TV on → volume/key webhooks (and HA fire_event + triggers); switching the TV on pauses music</li>
+ *   <li>TV off with nothing playing → volume keys step the kiosk's own master volume</li>
+ *   <li>TV off → Compass absolute jumps for d-pad</li>
  * </ul>
  * Keys are observational: pair <b>Disable volume buttons</b> in Kiosk Mode so
  * volume does not also move the Echo while the TV is on.
@@ -33,21 +37,50 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private static final String DEFAULT_ACTIVE_APP = "";
     private static final String DEFAULT_TV_NAV_APPS = "plex";
     private static final String DEFAULT_TV_NAV_DEVICE = "hisense_tv";
+    /** HA scripts that own the turn-silence guards (TV off, already muted, assist not live). */
+    private static final String DEFAULT_TURN_MUTE_SCRIPT = "script.ks_tv_turn_mute";
+    private static final String DEFAULT_TURN_UNMUTE_SCRIPT = "script.ks_tv_turn_unmute";
     private static final String HA_EVENT = "vaca_tv_remote";
-    /** Hold-to-ramp for volume (±); channel/dpad keep {@link #REPEAT_GAP_MS}. */
+    /** Hold-to-ramp for TV volume (±); channel/dpad keep {@link #REPEAT_GAP_MS}. */
     private static final long VOLUME_REPEAT_GAP_MS = 200L;
+    /**
+     * Music and kiosk volume ramp far slower than the TV's. TV volume steps are one IR/webhook
+     * increment; these steps are whole percent of a fader, and 5% every 200 ms is 25%/s — a
+     * three-second hold took the music straight to 0 and left the room silent.
+     */
+    private static final long STEP_REPEAT_GAP_MS = 500L;
+    /** One cache refresh per this window; adaptive volume raises device.volume constantly. */
+    private static final long KS_VOLUME_REFRESH_MS = 10000L;
+    /** Pause verification: Sendspin pauses through Music Assistant, so allow a few seconds. */
+    private static final long PAUSE_CHECK_GAP_MS = 700L;
+    private static final int PAUSE_CHECK_TRIES = 7;
     private static final long REPEAT_GAP_MS = 250L;
     private static final long MUTE_GUARD_MS = 3000L;
     private static final long TV_MODE_GUARD_MS = 12000L;
+    /**
+     * How long after a power press the TV still reading off counts as "already starting". The IR path
+     * ends about 22 s after the press (1 s to IR, 20 s verify), the VIDAA path in under 8 s, so a press
+     * inside this window cannot act: it gets the rejected sound instead of a silently dropped webhook.
+     */
+    private static final long POWER_START_WINDOW_MS = 30000L;
     private static final long UNKNOWN_GAP_MS = 400L;
+    /** After a start, a second press is a stop even before voice.state catches up. */
+    private static final long VOICE_START_GRACE_MS = 1200L;
     /** KS allows ≤64 entity publishes/sec; HID hold repeats can be far faster. */
     private static final long PUBLISH_GAP_MS = 200L;
 
     private PluginHost host;
     private boolean enabled;
     private boolean startVoiceDirectly = true;
+    private boolean voiceToggleStop = true;
     private boolean fireTriggers = true;
     private boolean showLastKey = true;
+    /** Click on an accepted press (VACA parity), through Android's own sound-effect path. */
+    private boolean keyFeedback = true;
+    private boolean keyReject = true;
+    private boolean voiceThinkingCue = true;
+    private double keyFeedbackVolume = 0.4;
+    private KeyClick click;
     private boolean statusTile;
     private boolean compassWhenTvOff = true;
     private boolean tvOnRouting = true;
@@ -89,6 +122,38 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private String intercomState = "idle";
     private String intercomKiosk = "";
     private boolean intercomDnd;
+    /** Native Voice Satellite state: idle | listening | processing | responding. */
+    private String voiceState = "unknown";
+    /** Last ks://voice press that started a turn, so a press cannot start twice. */
+    private long lastVoiceStartAt;
+
+    // ---- now playing (Sendspin) -------------------------------------------
+    private boolean musicPauseOnTvOn = true;
+    private boolean musicKeys = true;
+    private boolean ksVolumeWhenIdle = true;
+    private int musicVolumeStep = 5;
+    private int ksVolumeStep = 5;
+    private String turnMuteScript = DEFAULT_TURN_MUTE_SCRIPT;
+    private String turnUnmuteScript = DEFAULT_TURN_UNMUTE_SCRIPT;
+    /** Now Playing as KS reports it: idle | playing | paused. */
+    private String musicState = "idle";
+    private boolean musicActive;
+    private boolean musicPlaying;
+    /**
+     * Outcome of requirement 1 ("the TV coming on stops the music"): none | requested | paused |
+     * STILL PLAYING. A silent failure here is exactly what "TV on, music still playing" looks like.
+     */
+    private String tvMusicPause = "none";
+    /** Volume of the shown player, 0-100, or -1 while unknown. */
+    private int musicVolume = -1;
+    private String musicTitle = "";
+    /** Master (STREAM_MUSIC) volume, 0-100, or -1 while unknown. */
+    private int ksVolume = -1;
+    private long lastMusicVolumeAt;
+    private long lastKsVolumeAt;
+    private long lastKsRefreshAt;
+    /** Last outcome of the turn-silence gate, for the Turn mute reading. */
+    private String turnGate = "none";
 
     @Override
     public synchronized void start(PluginHost host, Map<String, Object> settings) {
@@ -98,7 +163,11 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (discoverWebhooks) maybeDiscoverWebhooks();
         refreshIntercomState();
         maybeDiscoverEsphomeNode();
-        host.log("BLE TV Remote started (VACA-compatible routing + intercom OK)");
+        refreshVoiceState();
+        click = KeyClick.create(host);
+        refreshMusicState();
+        refreshKsVolume();
+        host.log("BLE TV Remote started (VACA-compatible routing + intercom OK + music keys)");
         host.status(statusLine(), false);
     }
 
@@ -107,6 +176,11 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host == null || settings == null) return;
         enabled = !Boolean.FALSE.equals(settings.get("enabled"));
         startVoiceDirectly = !Boolean.FALSE.equals(settings.get("startVoiceDirectly"));
+        voiceToggleStop = !Boolean.FALSE.equals(settings.get("voiceToggleStop"));
+        keyFeedback = !Boolean.FALSE.equals(settings.get("keyFeedback"));
+        keyReject = !Boolean.FALSE.equals(settings.get("keyReject"));
+        voiceThinkingCue = !Boolean.FALSE.equals(settings.get("voiceThinkingCue"));
+        keyFeedbackVolume = num(settings.get("keyFeedbackVolume"), 0.4);
         fireTriggers = !Boolean.FALSE.equals(settings.get("fireTriggers"));
         showLastKey = !Boolean.FALSE.equals(settings.get("showLastKey"));
         statusTile = Boolean.TRUE.equals(settings.get("statusTile"));
@@ -117,6 +191,13 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         intercomOkRemap = !Boolean.FALSE.equals(settings.get("intercomOkRemap"));
         intercomEsphome = !Boolean.FALSE.equals(settings.get("intercomEsphome"));
         esphomeNode = str(settings.get("esphomeNode"), "").trim();
+        musicPauseOnTvOn = !Boolean.FALSE.equals(settings.get("musicPauseOnTvOn"));
+        musicKeys = !Boolean.FALSE.equals(settings.get("musicKeys"));
+        ksVolumeWhenIdle = !Boolean.FALSE.equals(settings.get("ksVolumeWhenIdle"));
+        musicVolumeStep = clampStep(asInt(settings.get("musicVolumeStep"), 5));
+        ksVolumeStep = clampStep(asInt(settings.get("ksVolumeStep"), 5));
+        turnMuteScript = str(settings.get("turnMuteScript"), DEFAULT_TURN_MUTE_SCRIPT).trim();
+        turnUnmuteScript = str(settings.get("turnUnmuteScript"), DEFAULT_TURN_UNMUTE_SCRIPT).trim();
         voiceKeys = parseKeys(str(settings.get("voiceKeys"), DEFAULT_VOICE_KEYS));
         volumeWebhookId = secret(settings.get("volumeWebhookId"));
         keyWebhookId = secret(settings.get("keyWebhookId"));
@@ -134,6 +215,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (enabled) {
             host.subscribe("device.key");
             host.subscribe("voice.state");
+            subscribeSafe("player.state");
+            subscribeSafe("sendspin.player");
+            subscribeSafe("device.volume");
             try { host.subscribe("intercom.state"); } catch (RuntimeException e) {
                 host.log("intercom.state: " + e.getMessage());
             }
@@ -170,8 +254,16 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         } else {
             host.unsubscribe("device.key");
             host.unsubscribe("voice.state");
+            unsubscribeSafe("player.state");
+            unsubscribeSafe("sendspin.player");
+            unsubscribeSafe("device.volume");
             try { host.unsubscribe("intercom.state"); } catch (RuntimeException ignored) {}
             unsubscribeAllEntities();
+            voiceState = "unknown";
+            musicState = "idle";
+            musicActive = false;
+            musicPlaying = false;
+            tvMusicPause = "none";
             clearReadings();
             host.removeStatusTile("remote");
         }
@@ -182,6 +274,26 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if ("rediscoverWebhooks".equals(command)) {
             discovering = false;
             maybeDiscoverWebhooks();
+            return;
+        }
+        if ("testClick".equals(command)) {
+            clickKey(true);
+            return;
+        }
+        if ("testReject".equals(command)) {
+            rejectKey(true);
+        }
+        if ("testThinkingCue".equals(command)) {
+            thinkingCue(true);
+        }
+        if ("testTurnMute".equals(command)) {
+            requestTurnMute();
+        }
+        if ("testTurnUnmute".equals(command)) {
+            requestTurnUnmute();
+        }
+        if ("testPauseMusic".equals(command)) {
+            pauseMusicForTv("command");
         }
     }
 
@@ -190,7 +302,16 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host == null || !enabled || payload == null) return;
 
         if (subscribedPower.length() > 0 && event.equals("ks.ha.entity." + subscribedPower)) {
-            tvPowerState = stateOf(payload);
+            String next = stateOf(payload);
+            boolean wasOn = tvIsOn();
+            boolean wasOff = isOffState(tvPowerState);
+            tvPowerState = next;
+            boolean cameOn = !wasOn && wasOff && tvIsOn();
+            if (cameOn && musicPauseOnTvOn) {
+                host.log("TV on → music " + musicState
+                    + (musicPlaying ? ", pausing" : ", nothing to pause"));
+                pauseMusicForTv("TV on");
+            }
             publishReadings(false);
             return;
         }
@@ -202,6 +323,18 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (subscribedActiveApp.length() > 0 && event.equals("ks.ha.entity." + subscribedActiveApp)) {
             activeAppState = stateOf(payload);
             publishReadings(false);
+            return;
+        }
+        if ("ks.player.state".equals(event)) {
+            applyNowPlaying(payload);
+            return;
+        }
+        if ("ks.sendspin.player".equals(event)) {
+            applySendspin(payload);
+            return;
+        }
+        if ("ks.device.volume".equals(event)) {
+            refreshKsVolume();
             return;
         }
         if ("ks.voice.state".equals(event)) {
@@ -249,6 +382,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
         // Voice key — always, like VACA SEARCH path
         if (voiceKeys.contains(norm(key))) {
+            clickKey(false);
             handleVoiceKey();
             lastAction = lastAction != null && lastAction.startsWith("voice") ? lastAction : "voice";
             publishReadings(true);
@@ -259,6 +393,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         boolean tvOn = tvIsOn();
         String action = routeKey(key, scan, code, repeat, tvOn);
         lastAction = action == null ? "pass" : action;
+        if (accepted(action, repeat)) clickKey(false);
+        else if (rejected(action, repeat)) rejectKey(false);
         // Throttled/guarded repeats: skip or coalesce publishes so hold-to-ramp
         // cannot trip PluginEntities' 64/s budget and kill the plugin.
         boolean quiet = action != null && (action.contains("throttle")
@@ -272,6 +408,9 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host != null) {
             try { host.unsubscribe("device.key"); } catch (RuntimeException ignored) {}
             try { host.unsubscribe("voice.state"); } catch (RuntimeException ignored) {}
+            unsubscribeSafe("player.state");
+            unsubscribeSafe("sendspin.player");
+            unsubscribeSafe("device.volume");
             try { host.unsubscribe("intercom.state"); } catch (RuntimeException ignored) {}
             unsubscribeAllEntities();
             clearReadings();
@@ -287,7 +426,21 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         String k = norm(key);
 
         if ("VOLUME_UP".equals(k) || "VOLUME_DOWN".equals(k)) {
-            if (!tvOn || !tvOnRouting) return "echo-volume";
+            boolean up = "VOLUME_UP".equals(k);
+            // Music playing owns the volume keys (issue: "volume should control music").
+            if (musicTakesKeys() && musicPlaying) {
+                if (now() - lastMusicVolumeAt < STEP_REPEAT_GAP_MS) return "music-volume-throttle";
+                lastMusicVolumeAt = now();
+                stepMusicVolume(up);
+                return "music-volume-" + (up ? "up" : "down");
+            }
+            if (!tvOn || !tvOnRouting) {
+                if (!ksVolumeWhenIdle) return "echo-volume";
+                if (now() - lastKsVolumeAt < STEP_REPEAT_GAP_MS) return "ks-volume-throttle";
+                lastKsVolumeAt = now();
+                stepKsVolume(up);
+                return "ks-volume-" + (up ? "up" : "down");
+            }
             if (repeat && now() - lastVolumeAt < VOLUME_REPEAT_GAP_MS) return "tv-volume-throttle";
             lastVolumeAt = now();
             String dir = "VOLUME_UP".equals(k) ? "up" : "down";
@@ -319,6 +472,13 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
         if ("DPAD_UP".equals(k) || "DPAD_DOWN".equals(k) || "DPAD_LEFT".equals(k) || "DPAD_RIGHT".equals(k)) {
             String dir = dpadDir(k);
+            // Left/right skip while music plays; up/down stay with the TV / Compass.
+            if (musicTakesKeys() && musicPlaying
+                && ("DPAD_LEFT".equals(k) || "DPAD_RIGHT".equals(k))) {
+                if (repeat) return "music-skip-repeat";
+                skipMusic("DPAD_RIGHT".equals(k) ? "next" : "previous");
+                return "music-" + ("DPAD_RIGHT".equals(k) ? "next" : "previous");
+            }
             if (tvOn && tvOnRouting) {
                 if (repeat && now() - lastDpadAt < REPEAT_GAP_MS) return "tv-dpad-throttle";
                 lastDpadAt = now();
@@ -347,6 +507,15 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             if (repeat) return "ok-repeat";
             String intercomAct = routeIntercomOk();
             if (intercomAct != null) return intercomAct;
+            // Music playing → OK pauses it. Paused music is resumed with the TV off, so a set that
+            // is on keeps its own OK; a pause for the TV never strands the music.
+            if (musicTakesKeys() && musicPlaying) {
+                sendMusicCommand("pause", "music pause");
+                musicPlaying = false;
+                musicState = "paused";
+                setReadingSoon();
+                return "music-pause";
+            }
             if (tvOn && tvOnRouting) {
                 if (isTvNavApp()) {
                     sendHisenseNav("ok");
@@ -360,6 +529,14 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 return "tv-ok";
             }
             if (compassWhenTvOff && !tvOn) {
+                // TV off and a track is loaded but paused: OK resumes it.
+                if (musicTakesKeys()) {
+                    sendMusicCommand("play", "music play");
+                    musicPlaying = true;
+                    musicState = "playing";
+                    setReadingSoon();
+                    return "music-play";
+                }
                 if (fireTriggers) fireSafe("dpadCenter");
                 runActionSafe("dpadCenterAction");
                 return "compass-center";
@@ -390,6 +567,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             || "STB_POWER".equals(k) || "AVR_POWER".equals(k)) {
             if (repeat) return "tv-mode-repeat";
             if (now() - lastTvModeAt < TV_MODE_GUARD_MS) return "tv-mode-guard";
+            if (!tvOn && now() - lastTvModeAt < POWER_START_WINDOW_MS) return "tv-mode-starting";
             lastTvModeAt = now();
             postKeyJson("{\"type\":\"tv_mode\"}");
             fireSafe("tvMode");
@@ -430,24 +608,437 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     }
 
     private void handleVoiceKey() {
-        // Optional turn-silence mute before wake (VACA TurnSilenceController lite)
-        if (tvIsOn() && "on".equals(silenceState) && turnWebhookId.length() > 0) {
-            postTurn("mute");
+        // VACA parity with a cancel: while a turn is running the same key stops
+        // it (ks://voice/stop → voice_stop → the stop word's path), so a
+        // mistaken or too-slow command can be called off from the remote.
+        if (voiceToggleStop && voiceShouldStop()) {
+            stopVoice();
+            return;
+        }
+        // Turn silence before wake (VACA TurnSilenceController): the TV is muted for the turn.
+        if (tvIsOn() && "on".equals(silenceState)) {
+            requestTurnMute();
             lastAction = "voice+turn-mute";
         } else {
             lastAction = "voice";
+            turnGate = !tvIsOn() ? "skipped: TV off"
+                : ("on".equals(silenceState) ? "skipped" : "skipped: switch " + silenceState);
         }
-        if (startVoiceDirectly) startVoice();
+        if (startVoiceDirectly) {
+            lastVoiceStartAt = now();
+            startVoice();
+        }
         runActionSafe("voiceAction");
         fireSafe("voice");
+        publishReadings(true);
+    }
+
+    /**
+     * Mute the TV for the turn. {@code script.ks_tv_turn_mute} owns the guards (assist mode,
+     * set off, set already muted by someone else, ownership flag), so the plugin only decides
+     * <em>whether</em> to ask. The webhook is the fallback when the script is unset or refuses,
+     * which is how this worked before the scripts existed.
+     */
+    private void requestTurnMute() {
+        if (!callTurnScript(turnMuteScript, "turn mute", "mute")) {
+            if (turnWebhookId.length() > 0) {
+                postTurn("mute");
+                turnGate = "webhook mute";
+            } else {
+                turnGate = "failed: no script and no webhook";
+                if (host != null) host.log("turn mute: no script and no turn webhook set");
+            }
+        }
+        publishReadings(true);
+    }
+
+    /** Undo the turn mute once the turn ends. Same script-owns-the-guards rule. */
+    private void requestTurnUnmute() {
+        if (!callTurnScript(turnUnmuteScript, "turn unmute", "unmute")) {
+            if (turnWebhookId.length() > 0) {
+                postTurn("unmute");
+                turnGate = "webhook unmute";
+            } else {
+                turnGate = "failed: no script and no webhook";
+            }
+        }
+        publishReadings(true);
+    }
+
+    /** Returns false when the call could not be made at all (no HA, empty or refused name). */
+    private boolean callTurnScript(final String entityId, final String label, final String webhookType) {
+        if (host == null) return false;
+        if (entityId == null) return false;
+        String id = entityId.trim();
+        if (id.startsWith("script.")) id = id.substring("script.".length());
+        if (id.length() == 0) return false;
+        Map<String, Object> msg = new HashMap<String, Object>();
+        msg.put("type", "call_service");
+        msg.put("domain", "script");
+        msg.put("service", id);
+        msg.put("service_data", new HashMap<String, Object>());
+        final String service = id;
+        try {
+            host.haCall(msg, new PluginHost.CommandCallback() {
+                @Override
+                public void onResult(boolean ok, Object data, String error) {
+                    synchronized (BleTvRemotePlugin.this) {
+                        turnGate = ok ? label + " ok" : label + " failed: " + error;
+                        if (host != null) host.log("script." + service + " → " + turnGate);
+                        if (!ok && turnWebhookId.length() > 0) {
+                            postTurn(webhookType);
+                            turnGate = turnGate + " → webhook " + webhookType;
+                        }
+                        publishReadings(true);
+                    }
+                }
+            });
+        } catch (UnsupportedOperationException e) {
+            return false;
+        } catch (RuntimeException e) {
+            if (host != null) host.log("script." + service + ": " + e.getMessage());
+            return false;
+        }
+        return true;
+    }
+
+    /** A turn is running: listening, waiting on Home Assistant, or speaking. */
+    private boolean voiceBusy() {
+        return "listening".equals(voiceState)
+            || "processing".equals(voiceState)
+            || "responding".equals(voiceState);
+    }
+
+    /** Busy, or a start issued so recently that KS has not published its state yet. */
+    private boolean voiceShouldStop() {
+        if (voiceBusy()) return true;
+        return lastVoiceStartAt > 0 && now() - lastVoiceStartAt < VOICE_START_GRACE_MS;
+    }
+
+    private void stopVoice() {
+        lastVoiceStartAt = 0;
+        lastAction = "voice-stop";
+        Map<String, Object> args = new HashMap<String, Object>();
+        args.put("url", "ks://voice/stop");
+        host.executeCommand("openKioskLink", args, new PluginHost.CommandCallback() {
+            @Override
+            public void onResult(boolean ok, Object data, String error) {
+                if (!ok) host.status(error == null ? "ks://voice/stop failed" : error, true);
+                else host.status("Voice turn stopped from remote", false);
+            }
+        });
+        runActionSafe("voiceStopAction");
     }
 
     private void onVoiceState(String state) {
         if (state == null) return;
-        if (("idle".equals(state) || "Idle".equals(state))
-            && turnWebhookId.length() > 0 && "on".equals(silenceState) && tvIsOn()) {
-            postTurn("unmute");
+        String next = state.toLowerCase(Locale.US);
+        boolean changed = !next.equals(voiceState);
+        voiceState = next;
+        if (changed) {
+            publishReadings(true);
+            try { host.status(statusLine(), false); } catch (RuntimeException ignored) {}
+            // The voice key's answer: processing means the turn was heard and the work started.
+            // Nothing else is audible until the reply arrives, so this is the difference between
+            // "working on it" and "nothing happened".
+            if ("processing".equals(next)) thinkingCue(false);
+        }
+        if ("idle".equals(next) && "on".equals(silenceState) && tvIsOn()) {
+            requestTurnUnmute();
             host.log("voice idle → turn unmute");
+        }
+    }
+
+    // ---- now playing (Sendspin) ------------------------------------------
+
+    /**
+     * The music is loaded, so the remote may drive it. Deliberately not gated on who paused it:
+     * the TV-on pause used to latch and left the music unreachable from the remote.
+     */
+    private boolean musicTakesKeys() {
+        return musicKeys && musicActive;
+    }
+
+    private void applyNowPlaying(Map<String, Object> payload) {
+        if (payload == null) return;
+        boolean active = truthful(payload.get("active"));
+        boolean playing = truthful(payload.get("playing"));
+        Object vol = payload.get("volume");
+        if (vol instanceof Number) musicVolume = ((Number) vol).intValue();
+        else if (vol == null) musicVolume = -1;
+        Object title = payload.get("title");
+        musicTitle = title == null ? "" : String.valueOf(title);
+        musicActive = active;
+        musicPlaying = active && playing;
+        // Music playing means there is no TV pause in force any more.
+        if (musicPlaying) tvMusicPause = "none";
+        musicState = !active ? "idle" : (musicPlaying ? "playing" : "paused");
+        publishReadings(false);
+    }
+
+    /** Only the connection and enabled flags are read here; playing comes from player.state. */
+    private void applySendspin(Map<String, Object> payload) {
+        if (payload == null) return;
+        publishReadings(false);
+    }
+
+    private void refreshMusicState() {
+        if (host == null) return;
+        try {
+            host.executeCommand("getNowPlaying", new HashMap<String, Object>(),
+                new PluginHost.CommandCallback() {
+                    @Override
+                    public void onResult(boolean ok, Object data, String error) {
+                        synchronized (BleTvRemotePlugin.this) {
+                            if (!ok || !(data instanceof Map)) {
+                                if (host != null) host.log("getNowPlaying: " + error);
+                                return;
+                            }
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> map = (Map<String, Object>) data;
+                            applyNowPlaying(map);
+                        }
+                    }
+                });
+        } catch (UnsupportedOperationException e) {
+            if (host != null) host.log("getNowPlaying unavailable");
+        } catch (RuntimeException e) {
+            if (host != null) host.log("getNowPlaying: " + e.getMessage());
+        }
+    }
+
+    /**
+     * A volume key while music plays. The shown player's own volume is the lever (for the local
+     * Sendspin player that is the media fader, which is what the music is heard at).
+     */
+    private void stepMusicVolume(boolean up) {
+        if (host == null) return;
+        if (musicVolume < 0) {
+            // Unknown level: read it, then move it, rather than guessing a target.
+            host.executeCommand("getNowPlaying", new HashMap<String, Object>(),
+                new PluginHost.CommandCallback() {
+                    @Override
+                    public void onResult(boolean ok, Object data, String error) {
+                        synchronized (BleTvRemotePlugin.this) {
+                            if (!ok || !(data instanceof Map)) return;
+                            Object vol = ((Map<?, ?>) data).get("volume");
+                            if (!(vol instanceof Number)) {
+                                if (host != null) host.log("music volume unknown; key ignored");
+                                return;
+                            }
+                            musicVolume = ((Number) vol).intValue();
+                            applyMusicVolume(up);
+                        }
+                    }
+                });
+            return;
+        }
+        applyMusicVolume(up);
+    }
+
+    private void applyMusicVolume(boolean up) {
+        if (host == null) return;
+        final int target = clampVolume(musicVolume + (up ? musicVolumeStep : -musicVolumeStep));
+        musicVolume = target;
+        Map<String, Object> args = new HashMap<String, Object>();
+        args.put("percent", String.valueOf(target));
+        try {
+            host.executeCommand("setPlayerVolume", args, new PluginHost.CommandCallback() {
+                @Override
+                public void onResult(boolean ok, Object data, String error) {
+                    synchronized (BleTvRemotePlugin.this) {
+                        if (!ok && host != null) host.log("music volume " + target + ": " + error);
+                        publishReadings(true);
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            if (host != null) host.log("setPlayerVolume: " + e.getMessage());
+        }
+        publishReadings(true);
+    }
+
+    /** A volume key with nothing playing and the TV off: the kiosk's own master volume. */
+    private void stepKsVolume(final boolean up) {
+        if (host == null) return;
+        if (ksVolume < 0) {
+            host.executeCommand("getVolume", masterChannelArgs(null),
+                new PluginHost.CommandCallback() {
+                    @Override
+                    public void onResult(boolean ok, Object data, String error) {
+                        synchronized (BleTvRemotePlugin.this) {
+                            if (!ok) return;
+                            int cur = asInt(data, -1);
+                            if (cur < 0) return;
+                            ksVolume = cur;
+                            applyKsVolume(clampVolume(cur + (up ? ksVolumeStep : -ksVolumeStep)));
+                        }
+                    }
+                });
+            return;
+        }
+        applyKsVolume(clampVolume(ksVolume + (up ? ksVolumeStep : -ksVolumeStep)));
+    }
+
+    private void applyKsVolume(final int percent) {
+        if (host == null) return;
+        ksVolume = percent;
+        try {
+            host.executeCommand("setVolume", masterChannelArgs(String.valueOf(percent)),
+                quietCallback("ks volume " + percent));
+        } catch (RuntimeException e) {
+            if (host != null) host.log("setVolume: " + e.getMessage());
+        }
+        publishReadings(true);
+    }
+
+    private static Map<String, Object> masterChannelArgs(String percent) {
+        Map<String, Object> args = new HashMap<String, Object>();
+        args.put("channel", "master");
+        if (percent != null) args.put("percent", percent);
+        return args;
+    }
+
+    private void refreshKsVolume() {
+        if (host == null) return;
+        // device.volume fires on every adaptive-volume trim and every step we make; one read per
+        // window is enough to keep the cache honest and keeps the log readable.
+        long t = now();
+        if (ksVolume >= 0 && t - lastKsRefreshAt < KS_VOLUME_REFRESH_MS) return;
+        lastKsRefreshAt = t;
+        try {
+            host.executeCommand("getVolume", masterChannelArgs(null),
+                new PluginHost.CommandCallback() {
+                    @Override
+                    public void onResult(boolean ok, Object data, String error) {
+                        synchronized (BleTvRemotePlugin.this) {
+                            if (!ok) return;
+                            int v = asInt(data, -1);
+                            if (v >= 0) {
+                                ksVolume = v;
+                                publishReadings(false);
+                            }
+                        }
+                    }
+                });
+        } catch (RuntimeException e) {
+            if (host != null) host.log("getVolume: " + e.getMessage());
+        }
+    }
+
+    private void skipMusic(String command) {
+        sendMusicCommand(command, "music " + command);
+        setReadingSoon();
+    }
+
+    private void sendMusicCommand(String command, final String label) {
+        if (host == null) return;
+        Map<String, Object> args = new HashMap<String, Object>();
+        args.put("command", command);
+        try {
+            host.executeCommand("sendspinControl", args, new PluginHost.CommandCallback() {
+                @Override
+                public void onResult(boolean ok, Object data, String error) {
+                    if (!ok && host != null) host.log(label + ": " + error);
+                }
+            });
+        } catch (RuntimeException e) {
+            if (host != null) host.log("sendspinControl " + command + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * The TV came on: stop whatever the Sendspin player was playing (requirement 1). The pause is
+     * verified, because a pause that silently does not land is indistinguishable from the bug this
+     * behaviour exists to fix — music playing under the set.
+     */
+    private void pauseMusicForTv(String reason) {
+        if (host == null) return;
+        tvMusicPause = "requested (" + reason + ")";
+        sendMusicCommand("pause", "music pause (" + reason + ")");
+        host.log("music: pause requested (" + reason + ")");
+        publishReadings(true);
+        verifyPauseForTv(reason, 1);
+    }
+
+    /** Read the player back after a pause; retries for a few seconds, then says so in the reading. */
+    private void verifyPauseForTv(final String reason, final int attempt) {
+        final PluginHost activeHost = host;
+        if (activeHost == null) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { Thread.sleep(PAUSE_CHECK_GAP_MS); } catch (InterruptedException ignored) { return; }
+                synchronized (BleTvRemotePlugin.this) {
+                    if (host == null) return;
+                    try {
+                        host.executeCommand("getNowPlaying", new HashMap<String, Object>(),
+                            new PluginHost.CommandCallback() {
+                                @Override
+                                public void onResult(boolean ok, Object data, String error) {
+                                    synchronized (BleTvRemotePlugin.this) {
+                                        if (host == null) return;
+                                        if (!ok || !(data instanceof Map)) {
+                                            if (attempt < PAUSE_CHECK_TRIES) {
+                                                verifyPauseForTv(reason, attempt + 1);
+                                            } else {
+                                                tvMusicPause = "unconfirmed (" + reason + ")";
+                                                publishReadings(true);
+                                            }
+                                            return;
+                                        }
+                                        Object playing = ((Map<?, ?>) data).get("playing");
+                                        if (!truthful(playing)) {
+                                            tvMusicPause = "paused (" + reason + ")";
+                                            host.log("music: paused for " + reason
+                                                + " (confirmed after " + attempt + ")");
+                                            publishReadings(true);
+                                            return;
+                                        }
+                                        // Sendspin pauses through Music Assistant and can take
+                                        // seconds to report it; ask again rather than crying fail.
+                                        if (attempt == 2) {
+                                            host.log("music: still playing after pause ("
+                                                + reason + "), asking again");
+                                            sendMusicCommand("pause", "music pause retry (" + reason + ")");
+                                        }
+                                        if (attempt < PAUSE_CHECK_TRIES) {
+                                            verifyPauseForTv(reason, attempt + 1);
+                                        } else {
+                                            tvMusicPause = "STILL PLAYING (" + reason + ")";
+                                            host.log("music: pause not confirmed after "
+                                                + PAUSE_CHECK_TRIES + " checks (" + reason + ")");
+                                            publishReadings(true);
+                                        }
+                                    }
+                                }
+                            });
+                    } catch (RuntimeException e) {
+                        tvMusicPause = "unconfirmed (" + reason + ")";
+                        host.log("pause check: " + e.getMessage());
+                    }
+                }
+            }
+        }, "ble-tv-pause-check").start();
+    }
+
+    private void refreshVoiceState() {
+        if (host == null) return;
+        try {
+            host.executeCommand("getVoiceState", new HashMap<String, Object>(),
+                new PluginHost.CommandCallback() {
+                    @Override
+                    public void onResult(boolean ok, Object data, String error) {
+                        synchronized (BleTvRemotePlugin.this) {
+                            if (!ok || !(data instanceof Map)) return;
+                            Object st = ((Map<?, ?>) data).get("state");
+                            if (st != null) voiceState = String.valueOf(st).toLowerCase(Locale.US);
+                            publishReadings(true);
+                        }
+                    }
+                });
+        } catch (UnsupportedOperationException ignored) {
+        } catch (RuntimeException e) {
+            host.log("getVoiceState: " + e.getMessage());
         }
     }
 
@@ -528,6 +1119,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
 
     private void postWebhook(final String id, final String body) {
         if (host == null) return;
+        final String label = body.length() > 40 ? body.substring(0, 40) : body;
         refreshHaBase();
         final String base = haBaseUrl;
         if (base == null || base.length() == 0) {
@@ -552,10 +1144,13 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                     out.close();
                     int code = conn.getResponseCode();
                     if (code < 200 || code >= 300) {
-                        // volume fallback to Echo setVolume only when volume webhook fails
+                        // A drifted webhook id answers 404 and used to look exactly like success:
+                        // the press was swallowed upstream and the people in the room saw nothing happen.
+                        if (host != null) host.log("webhook " + code + " for " + label);
                     }
                 } catch (Exception e) {
-                    // fire-and-forget
+                    // fire-and-forget, but say when it never arrived
+                    if (host != null) host.log("webhook failed for " + label + ": " + e.getMessage());
                 } finally {
                     if (conn != null) conn.disconnect();
                 }
@@ -981,10 +1576,12 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         long t = now();
         if (!force && t - lastPublishAt < PUBLISH_GAP_MS) return;
         lastPublishAt = t;
-        String voiceState = lastKeyLabel.toUpperCase(Locale.US).contains("SEARCH")
+        // Named apart from the field: a local called voiceState shadowed the
+        // satellite state and the reading showed the key label instead.
+        String lastVoiceKey = lastKeyLabel.toUpperCase(Locale.US).contains("SEARCH")
             ? lastKeyLabel : "none";
         publishText("last_key", "Last hardware key", lastKeyLabel);
-        publishText("last_voice", "Last voice key", voiceState);
+        publishText("last_voice", "Last voice key", lastVoiceKey);
         publishText("tv_power", "TV power (cached)", tvPowerEntity + " = " + tvPowerState);
         publishText("compass_gate", "Compass d-pad gate",
             !compassWhenTvOff ? "disabled" : (tvIsOn() ? "closed (TV on)" : "open (TV off)"));
@@ -997,11 +1594,24 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 : activeAppEntity + " = " + activeAppState
                     + (isTvNavApp() ? " [nav]" : ""));
         publishText("last_action", "Last key action", lastAction);
+        publishText("voice", "Voice Satellite state",
+            voiceState + (voiceBusy() && voiceToggleStop ? " [press stops]" : ""));
         publishText("webhooks", "Webhook ids",
             "vol=" + (volumeWebhookId.length() > 0 ? "set" : "missing")
                 + " key=" + (keyWebhookId.length() > 0 ? "set" : "missing")
                 + " turn=" + (turnWebhookId.length() > 0 ? "set" : "missing"));
         publishText("silence", "Turn silence switch", silenceEntity + " = " + silenceState);
+        publishText("turn_gate", "Turn mute", turnGate);
+        publishText("music", "Music (now playing)",
+            (musicActive ? musicState : "idle")
+                + (musicVolume >= 0 ? " vol=" + musicVolume : " vol=?")
+                + (musicTitle.length() > 0 ? " · " + shorten(musicTitle, 28) : "")
+                + (tvMusicPause.startsWith("STILL")
+                    ? " [TV on, pause FAILED]"
+                    : (tvMusicPause.startsWith("paused") ? " [paused for TV]" : ""))
+                + (musicKeys ? "" : " [keys off]"));
+        publishText("ks_volume", "Kiosk master volume",
+            (ksVolume < 0 ? "unknown" : String.valueOf(ksVolume)) + (ksVolumeWhenIdle ? "" : " [keys off]"));
         publishText("intercom", "Intercom state",
             intercomState
                 + (intercomKiosk.length() > 0 ? " (" + intercomKiosk + ")" : "")
@@ -1027,7 +1637,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if (host == null) return;
         for (String id : new String[] {
             "last_key", "last_voice", "tv_power", "compass_gate", "tv_route",
-            "active_app", "last_action", "webhooks", "silence", "intercom"
+            "active_app", "last_action", "webhooks", "silence", "intercom", "voice",
+            "turn_gate", "music", "ks_volume"
         }) {
             try { host.removeTextSensor(id); } catch (RuntimeException ignored) {}
         }
@@ -1037,6 +1648,8 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         return "TV " + tvPowerState
             + (isTvNavApp() ? "/" + activeAppState : "")
             + "; IC " + intercomState + (intercomActive() ? "*" : "")
+            + "; voice " + voiceState
+            + "; music " + (musicActive ? musicState : "idle")
             + "; vol/key webhooks "
             + (volumeWebhookId.length() > 0 && keyWebhookId.length() > 0 ? "ready" : "need ids");
     }
@@ -1045,7 +1658,75 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         return "on".equals(tvPowerState) || "true".equals(tvPowerState);
     }
 
+    /** A TV power reading that positively said off, so the next on is a real switch-on. */
+    private static boolean isOffState(String state) {
+        return "off".equals(state) || "false".equals(state);
+    }
+
     // ---- helpers ----------------------------------------------------------
+
+    /**
+     * A press KS already swallowed must stay silent: silence is what tells the viewer to press
+     * again. Holds and their repeats, guards and throttles are not worth confirming.
+     */
+    private boolean accepted(String action, boolean repeat) {
+        if (repeat) return false;
+        if (action == null) return true;
+        return !(action.contains("guard") || action.contains("throttle") || action.endsWith("-repeat")
+                || "tv-mode-starting".equals(action));
+    }
+
+    /**
+     * A press that arrived and was refused earns the rejected sound: a guard means "not now", and a
+     * power press while the TV is still starting means "already on its way". Holds and the throttles
+     * they cause stay quiet, or holding volume down would rattle.
+     */
+    private boolean rejected(String action, boolean repeat) {
+        if (repeat || action == null) return false;
+        return action.contains("guard") || "tv-mode-starting".equals(action);
+    }
+
+    /**
+     * The click that says a press registered. Android's own sound-effect path is the only audio a
+     * plugin can reach: the KS plugin API has no sound call, its command allowlist refuses
+     * playChime/playSound ("Command is not available through this plugin session"), and a published
+     * player's openAudio would take Now Playing from whatever is playing. force skips the setting and
+     * the microphone gate, for the testClick command.
+     */
+    private void rejectKey(boolean force) {
+        if (host == null) return;
+        if (!force && !keyReject) return;
+        if (!force && microphoneBusy()) return;
+        if (click == null) click = KeyClick.create(host);
+        if (click != null) click.rejected(keyFeedbackVolume);
+    }
+
+    /**
+     * A soft fall when the assistant starts working. Silent while the microphone is still open
+     * (listening) - only the processing window earns it - and silence if the sample did not load.
+     */
+    private void thinkingCue(boolean force) {
+        if (host == null) return;
+        if (!force && !voiceThinkingCue) return;
+        if (click == null) click = KeyClick.create(host);
+        if (click != null) {
+            click.working(keyFeedbackVolume);
+            host.log("voice thinking cue");
+        }
+    }
+
+    private boolean microphoneBusy() {
+        String voice = voiceState == null ? "" : voiceState.toLowerCase(Locale.US);
+        return voice.indexOf("listening") >= 0 || voice.indexOf("processing") >= 0;
+    }
+
+    private void clickKey(boolean force) {
+        if (host == null) return;
+        if (!force && !keyFeedback) return;
+        if (!force && microphoneBusy()) return;
+        if (click == null) click = KeyClick.create(host);
+        if (click != null) click.accepted(keyFeedbackVolume);
+    }
 
     private void fireSafe(String id) {
         try {
@@ -1115,11 +1796,59 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         return v == null ? def : String.valueOf(v);
     }
 
+    private static boolean truthful(Object v) {
+        if (v instanceof Boolean) return (Boolean) v;
+        if (v == null) return false;
+        String s = String.valueOf(v).trim().toLowerCase(Locale.US);
+        return "true".equals(s) || "on".equals(s) || "1".equals(s);
+    }
+
+    private static int clampVolume(int percent) {
+        if (percent < 0) return 0;
+        if (percent > 100) return 100;
+        return percent;
+    }
+
+    /** A percent step a setting can ask for, kept inside something a finger-length hold can use. */
+    private static int clampStep(int step) {
+        if (step < 1) return 1;
+        if (step > 25) return 25;
+        return step;
+    }
+
+    private static String shorten(String text, int max) {
+        if (text == null) return "";
+        String t = text.trim();
+        return t.length() <= max ? t : t.substring(0, Math.max(0, max - 1)) + "…";
+    }
+
+    private void subscribeSafe(String event) {
+        if (host == null) return;
+        try { host.subscribe(event); } catch (RuntimeException e) {
+            host.log("subscribe " + event + ": " + e.getMessage());
+        }
+    }
+
+    private void unsubscribeSafe(String event) {
+        if (host == null) return;
+        try { host.unsubscribe(event); } catch (RuntimeException ignored) {}
+    }
+
+    /** The player reports its own change right after a command; do not wait for it to paint. */
+    private void setReadingSoon() {
+        publishReadings(true);
+    }
+
     private static String secret(Object v) {
         if (v == null) return "";
         String s = String.valueOf(v).trim();
         if ("__set__".equals(s) || s.length() == 0) return "";
         return s;
+    }
+
+    private static double num(Object v, double def) {
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        try { return Double.parseDouble(String.valueOf(v)); } catch (Exception e) { return def; }
     }
 
     private static int asInt(Object v, int def) {
