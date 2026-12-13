@@ -22,7 +22,8 @@ import me.jxl.kiosk.plugins.PluginHost;
  *   <li>SEARCH → ks://voice, or ks://voice/stop while a turn is running; the TV is muted for the
  *       turn through the Home Assistant turn-silence script (webhook as fallback)</li>
  *   <li>Music playing → volume keys step the music, D-pad left/right skip, OK pauses and resumes</li>
- *   <li>TV on → volume/key webhooks (and HA fire_event + triggers); switching the TV on pauses music</li>
+ *   <li>TV on → volume/key webhooks (and HA fire_event + triggers); the TV state is published and
+ *       Home Assistant owns what happens to the music</li>
  *   <li>TV off with nothing playing → volume keys step the kiosk's own master volume</li>
  *   <li>TV off → Compass absolute jumps for d-pad</li>
  * </ul>
@@ -40,14 +41,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private static final String DEFAULT_TURN_MUTE_SCRIPT = "script.ks_tv_turn_mute";
     private static final String DEFAULT_TURN_UNMUTE_SCRIPT = "script.ks_tv_turn_unmute";
     private static final String HA_EVENT = "vaca_tv_remote";
-    /**
-     * Pause verification: Sendspin pauses through Music Assistant, so allow a few seconds.
-     * Sized to the slowest hop in the path, not to the local stop: the engine stops at once but
-     * Music Assistant reported "playing" 2.4 s later once, so a 2.4 s window published "pause
-     * FAILED" for a pause that had worked.
-     */
-    private static final long PAUSE_CHECK_GAP_MS = 700L;
-    private static final int PAUSE_CHECK_TRIES = 7;
     /** One cache refresh per this window; adaptive volume raises device.volume constantly. */
     private static final long KS_VOLUME_REFRESH_MS = 10000L;
     /** KS allows ≤64 entity publishes/sec; HID hold repeats can be far faster. */
@@ -114,7 +107,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private long lastVoiceStartAt;
 
     // ---- now playing (Sendspin) -------------------------------------------
-    private boolean musicPauseOnTvOn = true;
     private boolean musicKeys = true;
     private boolean ksVolumeWhenIdle = true;
     private int musicVolumeStep = 5;
@@ -125,11 +117,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private String musicState = "idle";
     private boolean musicActive;
     private boolean musicPlaying;
-    /**
-     * Outcome of requirement 1 ("the TV coming on stops the music"): none | requested | paused |
-     * STILL PLAYING. A silent failure here is exactly what "TV on, music still playing" looks like.
-     */
-    private String tvMusicPause = "none";
     /** Volume of the shown player, 0-100, or -1 while unknown. */
     private int musicVolume = -1;
     private String musicTitle = "";
@@ -177,7 +164,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         intercomOkRemap = !Boolean.FALSE.equals(settings.get("intercomOkRemap"));
         intercomEsphome = !Boolean.FALSE.equals(settings.get("intercomEsphome"));
         esphomeNode = str(settings.get("esphomeNode"), "").trim();
-        musicPauseOnTvOn = !Boolean.FALSE.equals(settings.get("musicPauseOnTvOn"));
         musicKeys = !Boolean.FALSE.equals(settings.get("musicKeys"));
         ksVolumeWhenIdle = !Boolean.FALSE.equals(settings.get("ksVolumeWhenIdle"));
         musicVolumeStep = clampStep(asInt(settings.get("musicVolumeStep"), 5));
@@ -259,7 +245,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             musicState = "idle";
             musicActive = false;
             musicPlaying = false;
-            tvMusicPause = "none";
             clearReadings();
             host.removeStatusTile("remote");
         }
@@ -288,9 +273,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         if ("testTurnUnmute".equals(command)) {
             requestTurnUnmute();
         }
-        if ("testPauseMusic".equals(command)) {
-            pauseMusicForTv("command");
-        }
     }
 
     @Override
@@ -302,11 +284,14 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             boolean wasOn = tvIsOn();
             boolean wasOff = isOffState(tvPowerState);
             tvPowerState = next;
-            boolean cameOn = !wasOn && wasOff && tvIsOn();
-            if (cameOn && musicPauseOnTvOn) {
+            // Deliberately nothing else. The TV coming on is reported here and acted on in Home
+            // Assistant (automation.tv_on_pause_the_music), because what to do about a set that
+            // just came on is a device decision: this plugin only observes it. Until 0.3.21 the
+            // plugin paused the music itself, which made every install inherit its idea of
+            // "music" and its retry ladder.
+            if (!wasOn && wasOff && tvIsOn()) {
                 host.log("TV on → music " + musicState
-                    + (musicPlaying ? ", pausing" : ", nothing to pause"));
-                pauseMusicForTv("TV on");
+                    + (musicPlaying ? " (Home Assistant decides whether it pauses)" : ""));
             }
             publishReadings(false);
             return;
@@ -712,8 +697,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         musicTitle = title == null ? "" : String.valueOf(title);
         musicActive = active;
         musicPlaying = active && playing;
-        // Music playing means there is no TV pause in force any more.
-        if (musicPlaying) tvMusicPause = "none";
         musicState = !active ? "idle" : (musicPlaying ? "playing" : "paused");
         publishReadings(false);
     }
@@ -887,80 +870,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         } catch (RuntimeException e) {
             if (host != null) host.log("sendspinControl " + command + ": " + e.getMessage());
         }
-    }
-
-    /**
-     * The TV came on: stop whatever the Sendspin player was playing (requirement 1). The pause is
-     * verified, because a pause that silently does not land is indistinguishable from the bug this
-     * behaviour exists to fix — music playing under the set.
-     */
-    private void pauseMusicForTv(String reason) {
-        if (host == null) return;
-        tvMusicPause = "requested (" + reason + ")";
-        sendMusicCommand("pause", "music pause (" + reason + ")");
-        host.log("music: pause requested (" + reason + ")");
-        publishReadings(true);
-        verifyPauseForTv(reason, 1);
-    }
-
-    /** Read the player back after a pause; retries for a few seconds, then says so in the reading. */
-    private void verifyPauseForTv(final String reason, final int attempt) {
-        final PluginHost activeHost = host;
-        if (activeHost == null) return;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try { Thread.sleep(PAUSE_CHECK_GAP_MS); } catch (InterruptedException ignored) { return; }
-                synchronized (BleTvRemotePlugin.this) {
-                    if (host == null) return;
-                    try {
-                        host.executeCommand("getNowPlaying", new HashMap<String, Object>(),
-                            new PluginHost.CommandCallback() {
-                                @Override
-                                public void onResult(boolean ok, Object data, String error) {
-                                    synchronized (BleTvRemotePlugin.this) {
-                                        if (host == null) return;
-                                        if (!ok || !(data instanceof Map)) {
-                                            if (attempt < PAUSE_CHECK_TRIES) {
-                                                verifyPauseForTv(reason, attempt + 1);
-                                            } else {
-                                                tvMusicPause = "unconfirmed (" + reason + ")";
-                                                publishReadings(true);
-                                            }
-                                            return;
-                                        }
-                                        Object playing = ((Map<?, ?>) data).get("playing");
-                                        if (!truthful(playing)) {
-                                            tvMusicPause = "paused (" + reason + ")";
-                                            host.log("music: paused for " + reason
-                                                + " (confirmed after " + attempt + ")");
-                                            publishReadings(true);
-                                            return;
-                                        }
-                                        // Sendspin pauses through Music Assistant and can take
-                                        // seconds to report it; ask again rather than crying fail.
-                                        if (attempt == 2) {
-                                            host.log("music: still playing after pause ("
-                                                + reason + "), asking again");
-                                            sendMusicCommand("pause", "music pause retry (" + reason + ")");
-                                        }
-                                        if (attempt < PAUSE_CHECK_TRIES) {
-                                            verifyPauseForTv(reason, attempt + 1);
-                                        } else {
-                                            tvMusicPause = "STILL PLAYING (" + reason + ")";
-                                            host.log("music: pause not confirmed after "
-                                                + PAUSE_CHECK_TRIES + " checks (" + reason + ")");
-                                            publishReadings(true);
-                                        }
-                                    }
-                                }
-                            });
-                    } catch (RuntimeException e) {
-                        tvMusicPause = "unconfirmed (" + reason + ")";
-                        host.log("pause check: " + e.getMessage());
-                    }
-                }
-            }
-        }, "ble-tv-pause-check").start();
     }
 
     private void refreshVoiceState() {
@@ -1519,9 +1428,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
             (musicActive ? musicState : "idle")
                 + (musicVolume >= 0 ? " vol=" + musicVolume : " vol=?")
                 + (musicTitle.length() > 0 ? " · " + shorten(musicTitle, 28) : "")
-                + (tvMusicPause.startsWith("STILL")
-                    ? " [TV on, pause FAILED]"
-                    : (tvMusicPause.startsWith("paused") ? " [paused for TV]" : ""))
                 + (musicKeys ? "" : " [keys off]"));
         publishText("ks_volume", "Kiosk master volume",
             (ksVolume < 0 ? "unknown" : String.valueOf(ksVolume)) + (ksVolumeWhenIdle ? "" : " [keys off]"));

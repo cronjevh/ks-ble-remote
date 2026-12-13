@@ -39,8 +39,10 @@ entity/state reads → `dumpsys audio` → by ear last.
 
 - Proving a change no longer costs anyone their music, and a test cannot leave the room silent.
 - A confirmation window is sized to the slowest hop in the path, and a slow confirmation is published
-  as its own state (`requested`, `paused`, `STILL PLAYING`) instead of being read as failure.
-- Anything that must be exact is driven by the plugin's own command (`testTurnMute`,
-  `testPauseMusic`, `testClick`), never by a synthesized key event.
+  as its own state (`requested`, `paused`, `STILL PLAYING`) instead of being read as failure. Since
+  0.3.22 the only confirmation left is the turn mute; the TV-on pause moved to Home Assistant and
+  carries the same rule there (wait for the player to say paused, ask once more, notify on failure).
+- Anything that must be exact is driven by the plugin's own command (`testTurnMute`, `testClick`),
+  never by a synthesized key event.
 - `safe` cannot prove a sound, an IR code or what the set actually did. Those need the opt-in run and
   the occupant's agreement — and the result is graded by ear, which no reading can replace.

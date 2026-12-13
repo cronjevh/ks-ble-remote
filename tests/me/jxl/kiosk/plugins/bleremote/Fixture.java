@@ -39,7 +39,6 @@ final class Fixture {
      * A provider that keeps reporting "playing" after the pause, which is what Music Assistant did
      * for ~2.4 s and what once made a working pause read as a failure.
      */
-    volatile boolean providerNeverCatchesUp;
     volatile boolean sendspinControlOk = true;
 
     private int nowPlayingCalls;
@@ -58,7 +57,6 @@ final class Fixture {
                 boolean playing = musicPlaying;
                 Object volume = musicVolume;
                 if (firstNowPlayingHasNoVolume && nowPlayingCalls == 1) volume = null;
-                if (providerNeverCatchesUp) playing = true;
                 else if (!host.calls("sendspinControl").isEmpty()) playing = false;
                 return FakePluginHost.Answer.ok(FakePluginHost.map(
                     "active", Boolean.valueOf(musicActive),
@@ -112,7 +110,6 @@ final class Fixture {
         s.put("discoverWebhooks", Boolean.FALSE);
         s.put("postHaEvent", Boolean.TRUE);
         s.put("fireTriggers", Boolean.TRUE);
-        s.put("musicPauseOnTvOn", Boolean.TRUE);
         s.put("musicKeys", Boolean.TRUE);
         s.put("ksVolumeWhenIdle", Boolean.TRUE);
         s.put("musicVolumeStep", 5);

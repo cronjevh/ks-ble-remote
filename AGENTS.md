@@ -62,7 +62,9 @@ python3 tools/verify_device.py audible --confirm-audible          # the sounds: 
    playback stops and every plugin session restarts. Batch your changes; do not install per tweak.
 4. **A reading must never claim success it has not confirmed.** Publish *requested* and *confirmed*
    as different values (`requested (…)`, `paused (…)`, `STILL PLAYING (…)`). *Earned by:* a pause
-   that "succeeded" while the music kept playing under the TV.
+   that "succeeded" while the music kept playing under the TV. That pause moved to Home Assistant in
+   0.3.22 (`automation.tv_on_pause_the_music`) and the rule travels with it — the plugin now only
+   publishes what it observes.
 5. **Sampling a device state is not evidence of an event.** Verify transitions, not snapshots: poll
    the provider, size the window to the slowest hop, and re-ask once mid-way. *Earned by:* Sendspin
    reported `playing` for ~2.4 s after a pause had landed, and a 2.4 s window published

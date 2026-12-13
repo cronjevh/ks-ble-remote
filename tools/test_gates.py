@@ -88,12 +88,17 @@ def case_unparsable_call_site(work):
 
 
 def case_over_the_host_cap(work):
+    sys.path.insert(0, str(ROOT / "tools"))
+    from check import HOST_CAP_SETTINGS
+
     manifest_path = work / "kiosk-satellite-plugin.json"
     manifest = json.loads(manifest_path.read_text())
-    extra = dict(manifest["settings"][0], key="oneSettingTooMany")
-    manifest["settings"].append(extra)
+    # Pad to exactly one over the cap, whatever the manifest currently holds: a fixed "+1 setting"
+    # would stop testing anything the day the manifest drops a setting of its own.
+    for index in range(len(manifest["settings"]), HOST_CAP_SETTINGS + 1):
+        manifest["settings"].append(dict(manifest["settings"][0], key=f"padding{index}"))
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    return "a manifest past the host's 50-setting cap is caught", check(work), False
+    return f"a manifest past the host's {HOST_CAP_SETTINGS}-setting cap is caught", check(work), False
 
 
 def case_channel_without_effect(work):

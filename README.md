@@ -3,7 +3,7 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.21 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.22 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
 
@@ -50,8 +50,10 @@ The Sendspin player joins the remote, and the turn mute stops depending on a web
 - **Music playing owns the remote.** Volume ± steps the music (default 5%, 200 ms hold gap),
   D-pad ◀ ▶ skips, D-pad OK pauses and resumes — all ahead of the TV and Compass routing.
   Settings: `musicKeys`, `musicVolumeStep`. Off, those keys keep their TV/Compass meanings.
-- **The TV coming on pauses the music** (`musicPauseOnTvOn`, off→on edge only). The set then owns
-  the remote until the music is played again, so an OK after switch-on goes to the TV.
+- **The TV coming on pauses the music** — in Home Assistant, not here (removed from the plugin in
+  0.3.22). The plugin publishes `tv_power`; an automation on that entity pauses the player you point
+  it at. The set then owns the remote until the music is played again, so an OK after switch-on goes
+  to the TV.
 - **Nothing playing and the TV off → volume ± moves the kiosk's own master volume**
   (`ksVolumeWhenIdle`, `ksVolumeStep`). The old fall-through to the Echo was dead under
   *Disable volume buttons*.
@@ -59,7 +61,8 @@ The Sendspin player joins the remote, and the turn mute stops depending on a web
   turn webhook as fallback. The scripts own the guards; the plugin only decides whether to ask.
   A drifted webhook id used to fail silently — webhook errors are now logged with their status.
 - New readings: **Music (now playing)**, **Kiosk master volume**, **Turn mute**. New commands:
-  `testTurnMute`, `testTurnUnmute`, `testPauseMusic`.
+  `testTurnMute`, `testTurnUnmute`, `testPauseMusic` (this last one removed in 0.3.22 with the
+  pause itself).
 
 ## 0.3.15
 

@@ -4,6 +4,19 @@ Every release bumps `version` in `kiosk-satellite-plugin.json` and adds its entr
 commit**, so the manifest, the notes and the tag cannot drift apart. Earlier history is in `git log`
 and the README's release notes.
 
+## 0.3.22
+
+- **The TV coming on no longer pauses the music here; Home Assistant does it.** The plugin reports
+  the TV state (`tv_power`) and nothing else; `automation.tv_on_pause_the_music` owns the pause, its
+  retry and its failure notification. What to do about a set that just came on is a device decision,
+  and every install has its own idea of what "the music" is — so it does not belong in a plugin that
+  is meant for other people's houses. Gone with it: the `musicPauseOnTvOn` setting, the
+  `testPauseMusic` command, the pause read-back ladder (7 polls x 700 ms) and the
+  `[paused for TV]` / `[TV on, pause FAILED]` suffixes on the Music reading. Settings 50 -> 49,
+  commands 7 -> 6.
+- The consequence is stated as a test: with the music still playing, a press right after the TV
+  comes on goes to the player until Home Assistant pauses it (`TvOnIsReportedNotActedOnTest`).
+
 ## 0.3.21
 
 - **0.3.20 could not be installed, and this release fixes that.** Declaring the four TV d-pad action

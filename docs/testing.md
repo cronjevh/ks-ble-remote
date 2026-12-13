@@ -51,7 +51,7 @@ explains why the constant exists.
 then further repeats seconds apart. A single `adb` press is not a single key event: one
 `input keyevent 25` stepped the volume six times (−30%). Read the plugin log's `(N presses)` counter
 to see what actually arrived, and where one action must be exact, use the plugin's own command
-(`testTurnMute`, `testPauseMusic`, `testClick`) instead of a synthesized key.
+(`testTurnMute`, `testClick`) instead of a synthesized key.
 
 ## Manual device checks
 
