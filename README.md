@@ -3,19 +3,41 @@
 VACA-compatible **TV BLE Remote** plugin for **stock** [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite).
 No APK fork required.
 
-**Version:** 0.3.22 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
+**Version:** 0.3.23 · **Plugin id:** `ble-tv-remote` · **License:** Apache-2.0
 
 Public repository: https://github.com/cronjevh/ks-ble-remote
 
 
+## 0.3.23
+
+- The reachability gate is per channel for action settings too. A single "something is armed" flag
+  counted an armed Compass or voice action as a way to reach the TV, so an install whose only armed
+  action was `compass*Action` passed the gate for `CHANNEL_UP` and then posted, fired and ran
+  nothing.
+- `fireTriggers` is honoured on every path. The TV paths fired their triggers with the setting off
+  while the Compass path did not; since 0.3.21 dropped the `tvDpad*Action` settings, that switch
+  alone decided whether a TV d-pad press had any configurable effect.
+- `tools/check.py`: the history scan looks for secrets as well as addresses, the scan covers the
+  whole tree even when files are staged, a command dispatched as `command.equals("x")` is read, and a
+  device `exportConfig` dump is recognised. Four new gate self-tests cover those holes.
+
+## 0.3.22
+
+The TV coming on no longer pauses the music here: the plugin publishes `tv_power` and leaves the
+pause to a Home Assistant automation (`musicPauseOnTvOn` and `testPauseMusic` are gone). What to do
+about a set that just came on is a device decision, and not this plugin's to make.
+
+## 0.3.21
+
+**0.3.20 could not be installed** — it declared four `tvDpad*Action` settings, taking the manifest to
+54 against the host's cap of 50 (`PluginManifest.kt`), so `installPlugin` answered
+`400 Too many settings`. Those declarations are gone; the `tvDpad*` triggers carry the same press and
+have since 0.3.19. `tools/check.py` now enforces the host's caps.
+
 ## 0.3.20
 
-The four TV d-pad action slots are **not** available: a plugin manifest is capped at 50 settings by
-the host (`PluginManifest.kt`), and declaring them took this one to 54, which the device refuses to
-install. Use the `tvDpad*` trigger instead. A TV-on d-pad press always ran
-`tvDpad*Action`, but the manifest never declared those settings, so each press logged
-"Unknown action setting" and no action could be saved into them. Caught by the new
-`tools/check.py` cross-check.
+Superseded by 0.3.21: the four TV d-pad action slots it declared are not available, because the host
+caps a manifest at 50 settings.
 
 ## 0.3.19
 
@@ -98,19 +120,21 @@ Fix: stop firing undeclared `anyKey`/`home` triggers after they were removed fro
 ## Behaviour
 
 Gate on a user-configured TV power entity (binary sensor). Optional turn-silence switch.
-While the TV is **on**, volume/mute/channel/d-pad/OK/back/power/bookmark map to Home Assistant
-webhooks (and HA event `vaca_tv_remote`). While **off**, d-pad maps to Compass absolute jumps;
-volume/mute fall through to the Echo.
+Three states decide the routing, in this order: **music playing** (Sendspin) owns volume ±, D-pad
+◀ ▶ and OK; the TV being **on** sends volume/mute/channel/d-pad/OK/back/power/bookmark to Home
+Assistant webhooks (and HA event `vaca_tv_remote`); with neither, volume ± moves the kiosk's **own**
+master volume (`ksVolumeWhenIdle`, default on) and d-pad maps to Compass absolute jumps. The Echo's
+own volume is only moved when you turn `ksVolumeWhenIdle` off.
 
 | Key | TV on | TV off |
 | --- | --- | --- |
 | `SEARCH` / voice | `ks://voice` (+ optional turn mute); while a turn runs → `ks://voice/stop` | same |
 | D-pad OK / center | **Intercom:** answer while ringing, hang up in call; else TV OK | **Intercom** same; else Compass center |
-| Volume ± | Volume webhook `{direction}` + event `vaca_tv_remote` (hold ~200 ms) | Echo volume |
+| Volume ± | Music playing: Sendspin volume (one step per 500 ms); else the volume webhook `{direction}` + event `vaca_tv_remote` (hold ~200 ms) | Kiosk master volume (one step per 500 ms); the Echo only when `ksVolumeWhenIdle` is off |
 | Mute | Key webhook `{type:mute}` | Echo mute |
 | Channel ± | `{type:channel,direction}` | pass |
-| D-pad | Nav app (e.g. Plex): Hisense IR arrows; else `{type:dpad,direction}` (picker) | Compass absolute jump |
-| OK / Enter | Intercom first; else nav app → IR `ok`; else `{type:ok}` | Intercom / Compass center |
+| D-pad | Music playing: ◀ ▶ skip the track; else nav app (e.g. Plex): Hisense IR arrows; else `{type:dpad,direction}` (picker) | Compass absolute jump |
+| OK / Enter | Intercom first; music playing: pause; else nav app: IR `ok`; else `{type:ok}` | Intercom; else resumes the music; else Compass center |
 | Back | Nav app → IR `back`; else `{type:prev_channel}` | Echo / KS back |
 | TV power / Insert / scan 427 | `{type:tv_mode}` (12 s guard) | same |
 | Bookmark | `{type:bookmark}` | same |

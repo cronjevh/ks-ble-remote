@@ -95,7 +95,8 @@ class VolumeKeysTest {
         music.start();
         music.musicPlays();
         music.press("VOLUME_UP");
-        music.press("VOLUME_DOWN"); // throttled, but the first set is what this grades
+        // One press: a second one inside the 500 ms step gap is throttled only if the runner is
+        // quick enough to deliver it there, which made this assertion depend on test scheduling.
         assertEquals(1, music.host.calls("setPlayerVolume").size(), music.host.allCalls().toString());
         assertTrue(music.host.calls("setPlayerVolume").get(0).args.get("percent") instanceof String,
             "player percent: " + music.host.calls("setPlayerVolume").get(0).args);

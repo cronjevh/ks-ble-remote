@@ -92,7 +92,7 @@ public final class KeyRouter {
                 return RouteDecision.act(RouteDecision.Channel.KS_VOLUME, "ks-volume-" + dir, dir, repeat);
             }
             RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_VOLUME,
-                "tv-volume-" + dir, repeat);
+                dir, "tv-volume-" + dir, repeat);
             if (blocked != null) return blocked;
             if (repeat && now - state.lastVolumeAt < VOLUME_REPEAT_GAP_MS) {
                 return RouteDecision.throttled("tv-volume-throttle");
@@ -107,7 +107,7 @@ public final class KeyRouter {
             if (repeat) return RouteDecision.ignored("mute-repeat");
             if (!tvRouted) return RouteDecision.pass("echo-mute");
             RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_MUTE,
-                "tv-mute", repeat);
+                null, "tv-mute", repeat);
             if (blocked != null) return blocked;
             if (now - state.lastMuteAt < MUTE_GUARD_MS) {
                 return RouteDecision.refused("tv-mute-guard", "muted under 3 s ago", repeat);
@@ -120,7 +120,7 @@ public final class KeyRouter {
         if ("CHANNEL_UP".equals(k) || "CHANNEL_DOWN".equals(k)) {
             if (!tvRouted) return RouteDecision.pass("pass-channel");
             RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_CHANNEL,
-                "tv-channel", repeat);
+                null, "tv-channel", repeat);
             if (blocked != null) return blocked;
             if (repeat && now - state.lastChannelAt < REPEAT_GAP_MS) {
                 return RouteDecision.throttled("tv-channel-throttle");
@@ -144,7 +144,7 @@ public final class KeyRouter {
             }
             if (tvRouted) {
                 RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_DPAD,
-                    "tv-dpad-" + dir, repeat);
+                    null, "tv-dpad-" + dir, repeat);
                 if (blocked != null) return blocked;
                 if (repeat && now - state.lastDpadAt < REPEAT_GAP_MS) {
                     return RouteDecision.throttled("tv-dpad-throttle");
@@ -180,7 +180,7 @@ public final class KeyRouter {
             }
             if (tvRouted) {
                 RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_OK,
-                    "tv-ok", repeat);
+                    null, "tv-ok", repeat);
                 if (blocked != null) return blocked;
                 if (isTvNavApp(state)) {
                     return RouteDecision.act(RouteDecision.Channel.TV_NAV, "tv-nav-ok", "ok", false);
@@ -202,7 +202,7 @@ public final class KeyRouter {
             if (tvRouted) {
                 if (repeat) return RouteDecision.ignored("tv-back-repeat");
                 RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_BACK,
-                    "tv-back", repeat);
+                    null, "tv-back", repeat);
                 if (blocked != null) return blocked;
                 if (isTvNavApp(state)) {
                     // In-app nav (e.g. Plex): Hisense Back, not prev_channel.
@@ -227,7 +227,7 @@ public final class KeyRouter {
             // Deliberately not gated on the TV power entity: this is the key that must work while
             // the set's state is unknown, which is exactly the state it may be in.
             RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_MODE,
-                "tv-mode", repeat);
+                null, "tv-mode", repeat);
             if (blocked != null) return blocked;
             state.lastTvModeAt = now;
             return RouteDecision.act(RouteDecision.Channel.TV_MODE, "tv-mode");
@@ -236,7 +236,7 @@ public final class KeyRouter {
         if ("BOOKMARK".equals(k)) {
             if (repeat) return RouteDecision.ignored("bookmark-repeat");
             RouteDecision blocked = tvPrerequisite(state, RouteDecision.Channel.TV_BOOKMARK,
-                "tv-bookmark", repeat);
+                null, "tv-bookmark", repeat);
             if (blocked != null) return blocked;
             return RouteDecision.act(RouteDecision.Channel.TV_BOOKMARK, "tv-bookmark");
         }
@@ -244,7 +244,7 @@ public final class KeyRouter {
         if ("HOME".equals(k) || "MOVE_HOME".equals(k)) {
             if (tvRouted) {
                 RouteDecision blocked = tvPrerequisite(state,
-                    RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-home-as-unknown", repeat);
+                    RouteDecision.Channel.TV_UNKNOWN_KEY, null, "tv-home-as-unknown", repeat);
                 if (blocked != null) return blocked;
                 return RouteDecision.act(RouteDecision.Channel.TV_UNKNOWN_KEY,
                     "tv-home-as-unknown", null, event.code, repeat);
@@ -257,7 +257,7 @@ public final class KeyRouter {
             || "PROG_GREEN".equals(k) || "PROG_YELLOW".equals(k) || "PROG_BLUE".equals(k)) {
             if (tvRouted) {
                 RouteDecision blocked = tvPrerequisite(state,
-                    RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-unknown-" + k, repeat);
+                    RouteDecision.Channel.TV_UNKNOWN_KEY, null, "tv-unknown-" + k, repeat);
                 if (blocked != null) return blocked;
                 return RouteDecision.act(RouteDecision.Channel.TV_UNKNOWN_KEY,
                     "tv-unknown-" + k, null, event.code, repeat);
@@ -268,7 +268,7 @@ public final class KeyRouter {
         // Other remote keys while TV on -> unknown_key webhook (VACA).
         if (tvRouted) {
             RouteDecision blocked = tvPrerequisite(state,
-                RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-unknown", repeat);
+                RouteDecision.Channel.TV_UNKNOWN_KEY, null, "tv-unknown", repeat);
             if (blocked != null) return blocked;
             return RouteDecision.act(RouteDecision.Channel.TV_UNKNOWN_KEY, "tv-unknown", null,
                 event.code, repeat);
@@ -342,18 +342,50 @@ public final class KeyRouter {
      * Deliberately silent on repeats: a hold that cannot act must not thud once per repeat event.
      */
     private static RouteDecision tvPrerequisite(RouterState state, RouteDecision.Channel channel,
-                                                String action, boolean repeat) {
-        boolean volumePath = state.hasVolumeWebhook;
-        boolean keyPath = state.hasKeyWebhook;
-        boolean canReach = (channel == RouteDecision.Channel.TV_VOLUME ? volumePath : keyPath)
+                                                String direction, String action, boolean repeat) {
+        boolean webhook = channel == RouteDecision.Channel.TV_VOLUME
+            ? state.hasVolumeWebhook
+            : state.hasKeyWebhook;
+        String setting = actionSetting(channel, direction);
+        boolean armed = setting != null && state.armedActions.contains(setting);
+        boolean canReach = webhook
             || state.postHaEvent
-            || state.fireTriggers
-            || state.tvActionsArmed;
+            || (state.fireTriggers && triggerFor(channel) != null)
+            || armed;
         if (!canReach) {
             return RouteDecision.refused(action,
                 "no webhook id, event, trigger or action setting to reach the TV", repeat);
         }
         return null;
+    }
+
+    /**
+     * The action setting a channel runs, or null when it runs none. Per channel on purpose: an armed
+     * Compass or voice action is not a way to reach the TV, and a {@code tvVolume} press needs the
+     * action for its own direction.
+     */
+    static String actionSetting(RouteDecision.Channel channel, String direction) {
+        switch (channel) {
+            case TV_VOLUME: return "tvVolume" + capitalize(direction) + "Action";
+            case TV_MUTE: return "tvMuteAction";
+            case TV_OK: return "tvOkAction";
+            case TV_BACK: return "tvPrevChannelAction";
+            case TV_MODE: return "tvModeAction";
+            default: return null; // TV_CHANNEL, TV_DPAD, TV_BOOKMARK, TV_UNKNOWN_KEY run no action
+        }
+    }
+
+    /** The trigger a channel fires, or null when it fires none. */
+    static String triggerFor(RouteDecision.Channel channel) {
+        switch (channel) {
+            case TV_VOLUME: return "tvVolume";
+            case TV_MUTE: return "tvMute";
+            case TV_DPAD: return "tvDpad";
+            case TV_OK: return "tvOk";
+            case TV_BACK: return "tvPrevChannel";
+            case TV_MODE: return "tvMode";
+            default: return null;
+        }
     }
 
     /** TV on + active app matches tvNavApps (e.g. plex) -> Hisense IR arrows/OK/Back. */

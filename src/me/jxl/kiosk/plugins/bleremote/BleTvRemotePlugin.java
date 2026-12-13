@@ -70,7 +70,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     private String tvNavDevice = DEFAULT_TV_NAV_DEVICE;
     private boolean tvNavRouting = true;
     /** At least one action setting holds a choice, so a press has a route the router cannot see. */
-    private boolean tvActionsArmed;
+    private final java.util.Set<String> armedActions = new java.util.HashSet<String>();
     private String subscribedPower = "";
     private String subscribedSilence = "";
     private String subscribedActiveApp = "";
@@ -183,14 +183,13 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         tvNavDevice = str(settings.get("tvNavDevice"), DEFAULT_TV_NAV_DEVICE).trim();
         if (tvNavDevice.length() == 0) tvNavDevice = DEFAULT_TV_NAV_DEVICE;
         tvNavRouting = !Boolean.FALSE.equals(settings.get("tvNavRouting"));
-        // Any armed action setting is a way for a press to reach the TV that the router cannot see,
-        // so it counts as reachable. Derived from the settings map rather than a key list, which
-        // would have to be kept in step with the manifest.
-        tvActionsArmed = false;
+        // Which action settings hold something. The router asks per channel: an armed Compass or
+        // voice action is not a way to reach the TV, so a single "something is armed" flag let a
+        // press through that then posted and ran nothing.
+        armedActions.clear();
         for (Map.Entry<String, Object> entry : settings.entrySet()) {
             if (entry.getKey() != null && entry.getKey().endsWith("Action") && armed(entry.getValue())) {
-                tvActionsArmed = true;
-                break;
+                armedActions.add(entry.getKey());
             }
         }
 
@@ -408,7 +407,6 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         s.tvNavRouting = tvNavRouting;
         s.activeApp = activeAppState;
         s.tvNavApps = tvNavApps;
-        s.hasTvPowerEntity = subscribedPower.length() > 0;
         s.musicKeys = musicKeys;
         s.musicActive = musicActive;
         s.musicPlaying = musicPlaying;
@@ -424,7 +422,7 @@ public final class BleTvRemotePlugin implements KioskPlugin {
         s.hasKeyWebhook = keyWebhookId.length() > 0;
         s.postHaEvent = postHaEvent;
         s.fireTriggers = fireTriggers;
-        s.tvActionsArmed = tvActionsArmed;
+        s.armedActions = armedActions;
         s.nowMs = now();
         s.lastVoiceStartAt = lastVoiceStartAt;
         s.lastVolumeAt = lastVolumeAt;
@@ -526,11 +524,11 @@ public final class BleTvRemotePlugin implements KioskPlugin {
                 postUnknown(d.code, d.repeat);
                 break;
             case COMPASS:
-                if (fireTriggers) fireSafe("dpad" + KeyRouter.capitalize(d.direction));
+                fireSafe("dpad" + KeyRouter.capitalize(d.direction));
                 runActionSafe("dpad" + KeyRouter.capitalize(d.direction) + "Action");
                 break;
             case COMPASS_CENTER:
-                if (fireTriggers) fireSafe("dpadCenter");
+                fireSafe("dpadCenter");
                 runActionSafe("dpadCenterAction");
                 break;
             case INTERCOM_ANSWER:
@@ -1527,6 +1525,10 @@ public final class BleTvRemotePlugin implements KioskPlugin {
     }
 
     private void fireSafe(String id) {
+        // The setting is the user's: "fire triggers" off means no trigger, on every path. The Compass
+        // calls used to honour it while the TV ones did not, which made the same switch mean two
+        // things depending on which side of the routing a press landed.
+        if (!fireTriggers) return;
         try {
             host.fireTrigger(id);
         } catch (UnsupportedOperationException ignored) {

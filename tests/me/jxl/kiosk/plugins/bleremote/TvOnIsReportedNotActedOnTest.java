@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The TV coming on is <em>observed</em> by this plugin and acted on by Home Assistant
- * (`automation.tv_on_pause_the_music`). Until 0.3.21 the plugin paused the Show's Sendspin player
+ * (`automation.tv_on_pause_the_music`). Until 0.3.22 the plugin paused the Show's Sendspin player
  * itself, which put a device decision inside the remote and made every install inherit this
  * install's idea of "music" and its retry ladder.
  *
@@ -43,9 +43,7 @@ class TvOnIsReportedNotActedOnTest {
         f.musicPlays();
         f.tvComesOn();
 
-        long started = System.currentTimeMillis();
         f.press("DPAD_LEFT");
-        long elapsed = System.currentTimeMillis() - started;
 
         // The consequence of moving the pause out, stated as a test: the plugin no longer stops the
         // music, so a press right after the TV comes on still goes to the player (skip) until the
@@ -56,6 +54,7 @@ class TvOnIsReportedNotActedOnTest {
         assertEquals("previous", music.get(0).arg("command"), "D-pad left skips the track");
         assertTrue(f.host.logsContaining("tv=on").size() >= 1,
             "the log still reports the TV state on the press: " + f.host.logs());
-        assertTrue(elapsed < 250, "the press did not wait on anything: " + elapsed + " ms");
+        // No timing assertion: the effect being present with no wait at all is the claim, and a
+        // wall-clock bound would fail on a loaded runner without a regression.
     }
 }

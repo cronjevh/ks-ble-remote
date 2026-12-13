@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package me.jxl.kiosk.plugins.bleremote;
 
+import java.util.Collections;
 import java.util.Set;
 
 /**
@@ -24,8 +25,6 @@ public final class RouterState {
     public boolean tvNavRouting = true;
     public String activeApp = "";
     public String tvNavApps = "plex";
-    /** A TV power entity is subscribed, so the set's state is known rather than guessed. */
-    public boolean hasTvPowerEntity;
 
     // ---- the music player ----
     public boolean musicKeys = true;
@@ -51,8 +50,11 @@ public final class RouterState {
     public boolean hasKeyWebhook;
     public boolean postHaEvent;
     public boolean fireTriggers;
-    /** At least one action setting is armed, which is a route the plugin cannot see from here. */
-    public boolean tvActionsArmed;
+    /**
+     * Ids of the action settings that actually hold something, such as {@code tvMuteAction}. The
+     * router asks per channel, because an armed Compass or voice action is not a way to reach the TV.
+     */
+    public Set<String> armedActions = Collections.emptySet();
 
     // ---- clock and guard timestamps (route() advances them) ----
     public long nowMs;

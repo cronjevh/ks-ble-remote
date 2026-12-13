@@ -116,11 +116,11 @@ public final class RouteDecision {
     }
 
     static RouteDecision throttled(String action) {
-        return new RouteDecision(Kind.THROTTLED, Channel.NONE, action, null, -1, true, true, null);
+        return new RouteDecision(Kind.THROTTLED, Channel.NONE, action, null, -1, true, false, null);
     }
 
     static RouteDecision ignored(String action) {
-        return new RouteDecision(Kind.IGNORED, Channel.NONE, action, null, -1, true, true, null);
+        return new RouteDecision(Kind.IGNORED, Channel.NONE, action, null, -1, true, false, null);
     }
 
     /** True when the press should tick: it acted, or it was handed to something that will. */

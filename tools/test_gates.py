@@ -101,6 +101,64 @@ def case_over_the_host_cap(work):
     return f"a manifest past the host's {HOST_CAP_SETTINGS}-setting cap is caught", check(work), False
 
 
+def case_secret_only_in_history(work):
+    doc = work / "docs/testing.md"
+    token = "Bearer " + "eyJhbGciOiJIUzI1NiJ9." + "c2VjcmV0LXRva2VuLXZhbHVl" + "1234567890"
+    doc.write_text(doc.read_text() + "\n" + token + "\n")
+    run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qam", "leak"], work)
+    doc.write_text(doc.read_text().replace(token + "\n", ""))
+    run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qam", "clean"], work)
+    return "a secret that survives only in history is caught", check(work), False
+
+
+def case_secret_in_an_unstaged_file(work):
+    # The gate is run before pushing, which is when something is staged. A secret in a file that is
+    # not part of that staging must still be caught.
+    staged = work / "src/me/jxl/kiosk/plugins/bleremote/KeyClick.java"
+    staged.write_text(staged.read_text() + "\n// staged on purpose, carries nothing secret\n")
+    run(["git", "add", str(staged.relative_to(work))], work)
+    readme = work / "README.md"
+    token = "eyJhbGciOiJIUzI1NiJ9." + "c2VjcmV0LXRva2VuLXZhbHVlMTIzNDU2Nzg5MA"
+    readme.write_text(readme.read_text() + "\nBearer " + token + "\n")
+    result = check(work)
+    return "a secret outside the staged set is still caught", result, False
+
+
+def case_command_in_the_other_comparison_order(work):
+    plugin = work / "src/me/jxl/kiosk/plugins/bleremote/BleTvRemotePlugin.java"
+    body_start = plugin.read_text().index("public synchronized void execute(")
+    text = plugin.read_text()
+    insert_at = text.index("{", body_start) + 1
+    plugin.write_text(text[:insert_at]
+                      + '\n        if (command.equals("ghostCommand")) { return; }' + text[insert_at:])
+    return "a command dispatched as command.equals(...) is caught", check(work), False
+
+
+def case_config_dump_shape(work):
+    # Exactly the two shapes the review named, and nothing else: the first attempt matched
+    # "intercom.key" and would have passed a dump that carried only a hostname and a password. The
+    # keys are assembled rather than written whole, because a gate self-test that contains the
+    # literal it is testing would itself fail the scan that runs over this file.
+    host = '"device.' + 'hostname"'
+    password = '"remote.' + 'password"'
+    dump = work / "docs" / "example-config.json"
+    dump.write_text('{\n  ' + host + ': "ks-amzn-echo-show-5",\n  '
+                    + password + ': "' + "hunter2hunter2" + '"\n}\n')
+    return "a device config dump in the tree is caught", check(work), False
+
+
+def case_secret_in_a_commit_message(work):
+    readme = work / "README.md"
+    token = "eyJhbGciOiJIUzI1NiJ9." + "c2VjcmV0LXRva2VuLXZhbHVlMTIzNDU2Nzg5MA"
+    message = work / ".git" / "COMMIT_MSG_TMP"
+    message.write_text("docs: tidy\n\nBearer " + token + "\n")
+    run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t",
+         "commit", "-q", "--allow-empty", "-F", str(message)], work)
+    # Nothing in any file carries it: only the message does.
+    readme.write_text(readme.read_text())
+    return "a secret in a commit message is caught", check(work), False
+
+
 def case_channel_without_effect(work):
     plugin = work / "src/me/jxl/kiosk/plugins/bleremote/BleTvRemotePlugin.java"
     edit(plugin, '''            case TV_BOOKMARK:
@@ -158,6 +216,11 @@ CASES = [
     case_unknown_setting_type,
     case_unparsable_call_site,
     case_over_the_host_cap,
+    case_secret_only_in_history,
+    case_secret_in_an_unstaged_file,
+    case_command_in_the_other_comparison_order,
+    case_config_dump_shape,
+    case_secret_in_a_commit_message,
     case_channel_without_effect,
     case_private_ip_in_doc,
     case_private_hostname,

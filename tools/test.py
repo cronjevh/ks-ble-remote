@@ -12,6 +12,7 @@ does not match — a checksum mismatch is a hard failure, never a silent upgrade
 import hashlib
 import os
 import subprocess
+import time
 import sys
 import tempfile
 import urllib.request
@@ -28,6 +29,12 @@ JUNIT_SHA256 = "a1de557821293ce903c213c694165fff532cf92081bac4238b9e05b35f04f43f
 JUNIT_URLS = [
     (
         "https://repo1.maven.org/maven2/org/junit/platform/"
+        f"junit-platform-console-standalone/{JUNIT_VERSION}/"
+        f"junit-platform-console-standalone-{JUNIT_VERSION}.jar"
+    ),
+    (
+        # Google's mirror of Maven Central: a different host and quota from repo1.
+        "https://maven-central.storage-download.googleapis.com/maven2/org/junit/platform/"
         f"junit-platform-console-standalone/{JUNIT_VERSION}/"
         f"junit-platform-console-standalone-{JUNIT_VERSION}.jar"
     ),
@@ -58,7 +65,11 @@ def junit_jar():
     print(f"downloading junit-platform-console-standalone {JUNIT_VERSION} -> {JUNIT_JAR}")
     partial = JUNIT_JAR.with_suffix(".part")
     last_error = None
-    for url in JUNIT_URLS:
+    # Three mirrors, two rounds each with a backoff: a 429 from repo1 is a rate limit on the shared
+    # runner address, not a missing artifact, and the first round often hits it.
+    attempts = [(url, round_number) for round_number in range(2) for url in JUNIT_URLS]
+    delay = 5
+    for url, round_number in attempts:
         try:
             urllib.request.urlretrieve(url, partial)
             last_error = None
@@ -66,6 +77,9 @@ def junit_jar():
         except Exception as error:  # noqa: BLE001 - try the next mirror
             last_error = error
             partial.unlink(missing_ok=True)
+            if round_number == 0 and url == JUNIT_URLS[-1]:
+                time.sleep(delay)
+                delay *= 3
     if last_error is not None:
         raise SystemExit(
             f"could not download the JUnit console jar: {last_error}\n"
@@ -88,7 +102,7 @@ def main():
     root = ROOT
     sdk_root = Path(
         os.environ.get(
-            "ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", str(Path.home() / "android-sdk"))
+            "ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", str(Path.home() / "Android" / "Sdk"))
         )
     )
     requested = os.environ.get("ANDROID_PLATFORM")
